@@ -2513,9 +2513,20 @@ function setupSiteLock(){
     if(password.length < 6){ errEl.textContent = 'Password must be at least 6 characters.'; errEl.style.display='block'; return; }
     if(password !== confirm){ errEl.textContent = 'Passwords do not match.'; errEl.style.display='block'; return; }
 
-    const { data, error } = await sb.auth.signUp({ email, password });
+    const { data, error } = await sb.auth.signUp({ email, password, options: { data: { username } } });
     if(error){ errEl.textContent = error.message; errEl.style.display='block'; return; }
     if(!data.user){ okEl.textContent = 'Account created — check your email to confirm, then sign in.'; okEl.style.display='block'; return; }
+
+    if(!data.session){
+      // Email confirmation is required on this project: there's no logged-in
+      // session yet, so we can't create the profile row now (RLS requires
+      // auth.uid() to match). The username is safely stored on the auth user's
+      // metadata above, and the profile gets created automatically the moment
+      // this person actually logs in for the first time — see ensureProfileExists().
+      okEl.textContent = 'Account created — check your email to confirm, then sign in.';
+      okEl.style.display = 'block';
+      return;
+    }
 
     const { error: profileErr } = await sb.from('profiles').insert({ id: data.user.id, username, email });
     if(profileErr){
@@ -2527,12 +2538,7 @@ function setupSiteLock(){
       errEl.style.display = 'block';
       return;
     }
-    if(data.session){
-      afterLogin();
-    } else {
-      okEl.textContent = 'Account created — check your email to confirm, then sign in.';
-      okEl.style.display = 'block';
-    }
+    afterLogin();
   });
 
   document.getElementById('show-forgot').addEventListener('click', e=>{ e.preventDefault(); showLockPanel('lock-forgot'); });
@@ -2555,7 +2561,23 @@ async function checkExistingSession(){
   if(session){ afterLogin(); } else { showScreen('site-lock'); setupSiteLock(); }
 }
 
+// Covers the case where signup couldn't create the profile row immediately
+// (email confirmation was pending, so there was no session yet to satisfy
+// RLS). The username survives on the auth user's own metadata regardless,
+// so we can create the profile the moment a real session exists.
+async function ensureProfileExists(){
+  const { data: { user } } = await sb.auth.getUser();
+  if(!user) return;
+  const { data: existing } = await sb.from('profiles').select('id').eq('id', user.id).maybeSingle();
+  if(existing) return;
+  const fallbackUsername = (user.email||'user').split('@')[0].replace(/[^a-zA-Z0-9_]/g,'').slice(0,20) || 'user';
+  const username = user.user_metadata?.username || fallbackUsername;
+  const { error } = await sb.from('profiles').insert({ id:user.id, username, email:user.email });
+  if(error) console.error('Failed to create profile on login:', error);
+}
+
 async function afterLogin(){
+  await ensureProfileExists();
   showScreen('dashboard-screen');
   await showDashboard();
 }
