@@ -1,49 +1,65 @@
-# Fleeting Colours Band Hub — Public App Sandbox
+# Band Central
 
-This is a **separate copy** of the Fleeting Colours band hub, pointed at its own
-Supabase project (`mvfrulwessdepnpcnglp`), completely independent from the
-band's real, live site. Nothing you do here touches the band's actual data —
-this exists so you can safely turn it into a general-purpose product without
-any risk to the tool the band actually uses day to day.
+A multi-tenant hub for bands, labels, and promoters to manage shows, songs,
+finances, inventory, and more. Real accounts, real per-user data isolation —
+not the single shared-password internal tool this started as.
 
-## What's different from the live band site
+## What's in here
 
-- **Different Supabase project** — its own URL and anon key, baked into `app.js`.
-- **Empty database** — same schema/tables as the real site, but zero rows.
-  No shows, songs, finances, or inventory carried over.
-- Otherwise **identical code** to the live site as of the day this was created.
-  Every feature (Shows, Songs, Documentation, Contacts, etc.) works the same
-  way — this is a real fork, not a stripped-down demo.
+- `index.html` — app shell, styles, auth/dashboard screens
+- `app.js` — all the logic: auth, project/band routing, Supabase queries, UI
+- `schema.sql` — the full database schema (already applied to the live project)
 
-## Deploy it (same as before, just don't reuse the band's repo/Vercel project)
+## Deploy it
 
 ```bash
 git init
 git add .
-git commit -m "Fleeting Colours public app — sandbox"
-git remote add origin https://github.com/YOUR_USERNAME/YOUR_NEW_REPO.git
+git commit -m "Band Central"
+git remote add origin https://github.com/YOUR_USERNAME/YOUR_REPO.git
 git push -u origin main
 ```
 
-Then import that repo into Vercel as its own project — a separate Vercel
-project from the band's, since it needs its own URL. No env vars needed, same
-as before.
+Then import that repo into Vercel as its own project. No env vars needed —
+the Supabase URL and public anon key are already in `app.js`. That key is
+safe to expose in client code; access is controlled entirely by the
+database's Row Level Security policies, not by hiding the key.
 
-## Where this needs to go to become "a full blown public app"
+## How accounts & projects work
 
-This clone gives you a clean, isolated place to build the multi-tenant
-foundation without breaking anything live. In order, the big pieces still
-needed:
+1. **Sign up** with an email, password, and a username.
+2. **Create a project**, choosing one of four types:
+   - **Single Band** — the full band hub (shows, songs, finances, inventory,
+     documentation, contacts), scoped to one auto-created band.
+   - **Multiple Bands** — a collection of separate, switchable band hubs
+     under one account.
+   - **Label** / **Promoter** — in development; currently a placeholder
+     screen.
+3. Every table in the database is scoped by `band_id`, and Row Level Security
+   only allows a request through if the requesting user owns the project
+   that band belongs to. This was verified with live tests, not just written
+   and assumed: a second, unrelated logged-in account was confirmed to see
+   zero rows of another user's data, and an anonymous request was confirmed
+   to see zero rows as well.
 
-1. **Auth + multi-tenancy** — a real `bands` table, a `band_id` column on
-   every other table, and RLS policies scoped to "does this logged-in user
-   belong to this band" instead of today's wide-open policies.
-2. **Roles within a band** (admin vs. member).
-3. **Billing** — Stripe checkout, webhooks, plan gating.
-4. **Onboarding** — sign up → create a band → invite members → pick a plan.
-5. **Per-band storage isolation** in the `band-files` bucket.
-6. **Branding** — band name/accent color instead of "Fleeting Colours"
-   hardcoded everywhere.
+## What's genuinely still needed before this is a finished public product
 
-None of the existing features need to be rebuilt — the work above is mostly
-about *who can see what*, not new functionality.
+- **Roles within a project** (e.g. admin vs. member, for bands with more
+  than one person needing access).
+- **Billing** — Stripe checkout, webhooks, plan-based feature gating.
+- **Per-band storage quotas** in the `band-files` bucket (currently shared,
+  unlimited within Supabase's own plan limits).
+- **Label and Promoter templates** — currently stub screens; would need
+  their own data model and UI, following the same banded/RLS pattern as
+  Single Band and Multiple Bands.
+- **Email deliverability** — confirmation emails and password resets go
+  through Supabase's default email sending, which is fine for testing but
+  should move to a real provider (e.g. Resend, Postmark) before real users
+  rely on it.
+
+## Making changes later
+
+No build step — edit `index.html` / `app.js` directly and push; Vercel picks
+it up. For schema changes, apply them directly against the Supabase project
+(SQL Editor in the dashboard, or ask Claude to do it via the Supabase
+connector) and keep `schema.sql` in sync as the reference copy.

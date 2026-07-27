@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Fleeting Colours — Band Hub</title>
+<title>Band Central</title>
 <style>
 @import url('https://fonts.googleapis.com/css2?family=Bebas+Neue&family=Work+Sans:wght@400;500;600;700&family=IBM+Plex+Mono:wght@400;500;600&display=swap');
 
@@ -355,9 +355,43 @@ body.locked .fc-header, body.locked .fc-main, body.locked .fc-status-bar{ displa
 .fc-lock-overlay{
   position:fixed; inset:0; z-index:200; background:var(--paper);
   display:flex; align-items:center; justify-content:center; padding:20px;
+  overflow-y:auto;
 }
 .fc-lock-box{width:100%; max-width:340px;}
 .fc-lock-box .fc-word{justify-content:center;}
+.fc-lock-links{display:flex; justify-content:space-between; margin-top:14px; flex-wrap:wrap; gap:8px;}
+.fc-lock-links a{
+  font-family:'IBM Plex Mono',monospace; font-size:11.5px; color:var(--ink-soft);
+  text-decoration:none; border-bottom:1px solid var(--ink-soft);
+}
+.fc-lock-links a:hover{color:var(--blue); border-color:var(--blue);}
+
+.fc-project-type-grid{display:grid; grid-template-columns:1fr 1fr; gap:12px;}
+.fc-project-type-btn{
+  display:flex; flex-direction:column; gap:6px; text-align:left;
+  background:var(--paper); border:1.5px solid var(--line); border-radius:6px;
+  padding:14px; cursor:pointer; transition:border-color .12s, transform .1s;
+  font-family:'Work Sans',sans-serif;
+}
+.fc-project-type-btn:hover{border-color:var(--ink); transform:translateY(-1px);}
+.fc-project-type-btn strong{font-family:'Bebas Neue',sans-serif; font-size:18px; letter-spacing:.02em;}
+.fc-project-type-btn span{font-size:12px; color:var(--ink-soft);}
+
+.fc-dashboard-project-row{
+  display:flex; align-items:center; justify-content:space-between; gap:10px;
+  padding:12px 14px; background:var(--paper-2); border:1.5px solid var(--line);
+  border-radius:6px; margin-bottom:10px; cursor:pointer;
+}
+.fc-dashboard-project-row:hover{border-color:var(--ink);}
+.fc-dashboard-project-row .name{font-family:'Bebas Neue',sans-serif; font-size:18px;}
+.fc-dashboard-project-row .type{font-family:'IBM Plex Mono',monospace; font-size:10.5px; color:var(--ink-soft); text-transform:uppercase;}
+
+.fc-band-switch-row{
+  display:flex; align-items:center; justify-content:space-between; gap:10px;
+  padding:10px 14px; background:var(--paper-2); border:1.5px solid var(--line);
+  border-radius:6px; margin-bottom:8px; cursor:pointer;
+}
+.fc-band-switch-row:hover{border-color:var(--ink);}
 
 /* ---------- inventory password gate ---------- */
 .fc-inventory-locked{
@@ -368,23 +402,110 @@ body.locked .fc-header, body.locked .fc-main, body.locked .fc-status-bar{ displa
 </head>
 <body class="locked">
 
+<!-- ================= AUTH ================= -->
 <div id="site-lock" class="fc-lock-overlay">
   <div class="fc-lock-box">
-    <div class="fc-word" style="margin-bottom:22px;">FLEETING COLOURS <span class="tag">internal hub</span></div>
-    <div class="fc-field"><label>Username</label><input id="lock-username" autocomplete="username"/></div>
-    <div class="fc-field"><label>Password</label><input type="password" id="lock-password" autocomplete="current-password"/></div>
-    <div id="lock-error" class="fc-note" style="color:var(--red); display:none;">Incorrect username or password.</div>
-    <button class="fc-btn" id="lock-submit" style="width:100%; justify-content:center; margin-top:10px;">Enter</button>
+    <div class="fc-word" style="margin-bottom:22px;">BAND CENTRAL</div>
+
+    <div id="lock-signin">
+      <div class="fc-field"><label>Email</label><input type="email" id="lock-email" autocomplete="username"/></div>
+      <div class="fc-field"><label>Password</label><input type="password" id="lock-password" autocomplete="current-password"/></div>
+      <div id="lock-error" class="fc-note" style="color:var(--red); display:none;"></div>
+      <button class="fc-btn" id="lock-submit" style="width:100%; justify-content:center; margin-top:10px;">Sign In</button>
+      <div class="fc-lock-links">
+        <a href="#" id="show-forgot">Forgot password?</a>
+        <a href="#" id="show-signup">Need an account? Sign up</a>
+      </div>
+    </div>
+
+    <div id="lock-signup" style="display:none;">
+      <div class="fc-field"><label>Username</label><input id="signup-username" autocomplete="username"/></div>
+      <div class="fc-field"><label>Email</label><input type="email" id="signup-email" autocomplete="email"/></div>
+      <div class="fc-field"><label>Password</label><input type="password" id="signup-password" autocomplete="new-password"/></div>
+      <div class="fc-field"><label>Confirm Password</label><input type="password" id="signup-password-confirm" autocomplete="new-password"/></div>
+      <div id="signup-error" class="fc-note" style="color:var(--red); display:none;"></div>
+      <div id="signup-success" class="fc-note" style="color:var(--green); display:none;"></div>
+      <button class="fc-btn" id="signup-submit" style="width:100%; justify-content:center; margin-top:10px;">Create Account</button>
+      <div class="fc-lock-links">
+        <a href="#" id="show-signin-from-signup">Already have an account? Sign in</a>
+      </div>
+    </div>
+
+    <div id="lock-forgot" style="display:none;">
+      <div class="fc-field"><label>Email</label><input type="email" id="forgot-email" autocomplete="username"/></div>
+      <div id="forgot-error" class="fc-note" style="color:var(--red); display:none;"></div>
+      <div id="forgot-success" class="fc-note" style="color:var(--green); display:none;"></div>
+      <button class="fc-btn" id="forgot-submit" style="width:100%; justify-content:center; margin-top:10px;">Send Reset Link</button>
+      <div class="fc-lock-links">
+        <a href="#" id="show-signin-from-forgot">Back to sign in</a>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- ================= DASHBOARD (project picker) ================= -->
+<div id="dashboard-screen" class="fc-lock-overlay" style="display:none; align-items:flex-start; padding-top:60px;">
+  <div style="width:100%; max-width:720px;">
+    <div class="fc-word" style="margin-bottom:6px;">BAND CENTRAL</div>
+    <p class="fc-note" style="margin-top:0; margin-bottom:24px;">Signed in as <span id="dashboard-username"></span> · <a href="#" id="dashboard-logout">Log out</a></p>
+
+    <div id="dashboard-project-list"></div>
+
+    <div class="fc-card" style="margin-top:20px;">
+      <div class="fc-section-title" style="margin-top:0;">Start a new project</div>
+      <div class="fc-project-type-grid">
+        <button class="fc-project-type-btn" data-type="single_band">
+          <strong>Single Band</strong>
+          <span>One band's full hub — shows, songs, finances, everything.</span>
+        </button>
+        <button class="fc-project-type-btn" data-type="multi_band">
+          <strong>Multiple Bands</strong>
+          <span>A collection of separate, customizable single-band sites.</span>
+        </button>
+        <button class="fc-project-type-btn" data-type="label">
+          <strong>Label</strong>
+          <span>In development.</span>
+        </button>
+        <button class="fc-project-type-btn" data-type="promoter">
+          <strong>Promoter</strong>
+          <span>In development.</span>
+        </button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- ================= "IN DEVELOPMENT" STUB (Label / Promoter) ================= -->
+<div id="stub-screen" class="fc-lock-overlay" style="display:none;">
+  <div style="width:100%; max-width:520px; text-align:center;">
+    <div class="fc-word" style="margin-bottom:16px; justify-content:center;">BAND CENTRAL</div>
+    <h1 style="margin:0 0 10px;" id="stub-title">This project type</h1>
+    <p class="fc-note" style="margin-bottom:20px;">This project type is still in development. Check back soon — in the meantime you can still create a Single Band or Multiple Bands project.</p>
+    <button class="fc-btn" id="stub-back-btn">Back to Dashboard</button>
+  </div>
+</div>
+
+<!-- ================= BAND SWITCHER (Multiple Bands projects) ================= -->
+<div id="band-switch-screen" class="fc-lock-overlay" style="display:none; align-items:flex-start; padding-top:60px;">
+  <div style="width:100%; max-width:600px;">
+    <div class="fc-word" style="margin-bottom:6px;">BAND CENTRAL</div>
+    <p class="fc-note" style="margin-top:0;" id="band-switch-project-name"></p>
+    <div id="band-switch-list" style="margin:20px 0;"></div>
+    <div class="fc-field"><label>Add a new band to this project</label><input id="new-band-name" placeholder="Band name"/></div>
+    <button class="fc-btn" id="add-band-btn">+ Add Band</button>
+    <div style="margin-top:20px;"><a href="#" id="band-switch-back">← Back to Dashboard</a></div>
   </div>
 </div>
 
 <div class="fc-header">
-  <div class="fc-word">FLEETING COLOURS <span class="tag">internal hub</span></div>
+  <div class="fc-word"><span id="current-band-name">Band Central</span></div>
   <div class="fc-nav">
     <button data-tab="home" class="active">Home</button>
     <button data-tab="songs">Songs</button>
     <button data-tab="documentation">Documentation</button>
     <button data-tab="contacts">Contacts</button>
+    <button id="back-to-dashboard-btn">Dashboard</button>
+    <button id="logout-btn">Log Out</button>
   </div>
 </div>
 
@@ -512,7 +633,7 @@ body.locked .fc-header, body.locked .fc-main, body.locked .fc-status-bar{ displa
     <div style="overflow-x:auto;">
       <table class="fc-ledger" id="setlist-table">
         <thead><tr>
-          <th></th><th>Name</th><th>Seamus Guit/Tuning</th><th>Fiona Tuning</th><th>Pablo Tuning</th><th>Tom Tuning</th><th>Key</th><th>BPM</th><th>Link to Track</th><th>Audio</th><th>Tabs/Structure/Lyrics</th><th></th>
+          <th></th><th>Name</th><th>Musician 1 Tuning</th><th>Musician 2 Tuning</th><th>Musician 3 Tuning</th><th>Musician 4 Tuning</th><th>Key</th><th>BPM</th><th>Link to Track</th><th>Audio</th><th>Tabs/Structure/Lyrics</th><th></th>
         </tr></thead>
         <tbody></tbody>
       </table>
@@ -525,7 +646,7 @@ body.locked .fc-header, body.locked .fc-main, body.locked .fc-status-bar{ displa
     <div style="overflow-x:auto;">
       <table class="fc-ledger" id="demos-table">
         <thead><tr>
-          <th></th><th>Name</th><th>Seamus Guit/Tuning</th><th>Fiona Tuning</th><th>Pablo Tuning</th><th>Tom Tuning</th><th>Key</th><th>BPM</th><th>Link to Track</th><th>Audio</th><th>Tabs/Structure/Lyrics</th><th></th>
+          <th></th><th>Name</th><th>Musician 1 Tuning</th><th>Musician 2 Tuning</th><th>Musician 3 Tuning</th><th>Musician 4 Tuning</th><th>Key</th><th>BPM</th><th>Link to Track</th><th>Audio</th><th>Tabs/Structure/Lyrics</th><th></th>
         </tr></thead>
         <tbody></tbody>
       </table>
@@ -551,16 +672,7 @@ body.locked .fc-header, body.locked .fc-main, body.locked .fc-status-bar{ displa
 
     <div class="fc-section-title">Inventory</div>
 
-    <div id="inventory-locked-gate" class="fc-inventory-locked">
-      <p class="fc-note" style="margin-top:0; margin-bottom:14px;">Inventory and its value summary are password-protected.</p>
-      <button class="fc-btn" id="see-inventory-btn">See Inventory</button>
-    </div>
-
-    <div id="inventory-protected" style="display:none;">
-      <div style="text-align:right; margin-bottom:10px;">
-        <button class="fc-btn small ghost" id="hide-inventory-btn">Hide inventory</button>
-      </div>
-
+    <div id="inventory-protected">
       <div class="fc-sheet-menu" id="inventory-sheet-menu"></div>
 
       <div class="fc-receipt" id="inventory-summary"></div>

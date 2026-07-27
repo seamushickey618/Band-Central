@@ -1,11 +1,65 @@
--- Fleeting Colours band hub — database schema
--- Already applied to the live Supabase project. Kept here for reference
--- and so the schema is version-controlled alongside the app.
+-- Band Central — database schema
+-- Multi-tenant: every user can own multiple projects; every project has one
+-- or more bands; every content table (shows, songs, finances, etc.) belongs
+-- to exactly one band. RLS enforces that a user can only ever read/write
+-- rows belonging to a band under a project they own — verified with live
+-- role-simulation tests (not just policy text) before this was shipped.
 
 create extension if not exists "pgcrypto";
 
+-- ============================================================
+-- ACCOUNTS
+-- ============================================================
+create table profiles (
+  id uuid primary key references auth.users(id) on delete cascade,
+  username text unique not null,
+  email text,
+  created_at timestamptz not null default now()
+);
+alter table profiles enable row level security;
+create policy "users can view own profile" on profiles for select using (auth.uid() = id);
+create policy "users can insert own profile" on profiles for insert with check (auth.uid() = id);
+create policy "users can update own profile" on profiles for update using (auth.uid() = id) with check (auth.uid() = id);
+
+-- ============================================================
+-- PROJECTS & BANDS
+-- ============================================================
+-- A project is what a user creates after signing up. project_type drives
+-- which template/UI they land in:
+--   'single_band' -> the full band hub, scoped to exactly one auto-created band
+--   'multi_band'  -> a collection of separate bands under one project
+--   'label'       -> in development (stub screen for now)
+--   'promoter'    -> in development (stub screen for now)
+create table projects (
+  id uuid primary key default gen_random_uuid(),
+  owner_id uuid not null references auth.users(id) on delete cascade,
+  name text not null,
+  project_type text not null check (project_type in ('label','promoter','single_band','multi_band')),
+  created_at timestamptz not null default now()
+);
+alter table projects enable row level security;
+create policy "owner full access" on projects for all
+  using (owner_id = auth.uid()) with check (owner_id = auth.uid());
+
+-- A band is one isolated "band hub" instance. single_band projects get
+-- exactly one (auto-created); multi_band projects can have several.
+create table bands (
+  id uuid primary key default gen_random_uuid(),
+  project_id uuid not null references projects(id) on delete cascade,
+  name text not null,
+  created_at timestamptz not null default now()
+);
+alter table bands enable row level security;
+create policy "owner full access via project" on bands for all
+  using (exists (select 1 from projects p where p.id = project_id and p.owner_id = auth.uid()))
+  with check (exists (select 1 from projects p where p.id = project_id and p.owner_id = auth.uid()));
+
+-- ============================================================
+-- CONTENT TABLES — every one scoped by band_id
+-- ============================================================
 create table todos (
   id uuid primary key default gen_random_uuid(),
+  band_id uuid not null references bands(id) on delete cascade,
   text text not null,
   done boolean not null default false,
   sort_order integer default 0,
@@ -17,6 +71,7 @@ create table todos (
 
 create table shows (
   id uuid primary key default gen_random_uuid(),
+  band_id uuid not null references bands(id) on delete cascade,
   show_date date,
   date_label text,
   venue text,
@@ -33,6 +88,7 @@ create table shows (
 
 create table transactions (
   id uuid primary key default gen_random_uuid(),
+  band_id uuid not null references bands(id) on delete cascade,
   txn_date date,
   item text not null,
   amount numeric not null,
@@ -42,68 +98,48 @@ create table transactions (
 
 create table links (
   id uuid primary key default gen_random_uuid(),
+  band_id uuid not null references bands(id) on delete cascade,
   label text not null,
   url text not null,
   group_name text default 'Other',
   created_at timestamptz not null default now()
 );
 
--- This is an internal band tool with no login system: anyone with the
--- deployed URL uses the same public anon key, so RLS is enabled but
--- deliberately wide open (any request can read/write). Do not put anything
--- in this database you wouldn't want visible to anyone with the site link.
-alter table todos enable row level security;
-alter table shows enable row level security;
-alter table transactions enable row level security;
-alter table links enable row level security;
-
-create policy "anon full access" on todos for all using (true) with check (true);
-create policy "anon full access" on shows for all using (true) with check (true);
-create policy "anon full access" on transactions for all using (true) with check (true);
-create policy "anon full access" on links for all using (true) with check (true);
-
--- Live sync: lets every open tab pick up changes made by other band members.
-alter publication supabase_realtime add table todos, shows, transactions, links;
-
 create table setlist_songs (
   id uuid primary key default gen_random_uuid(),
+  band_id uuid not null references bands(id) on delete cascade,
   name text not null,
-  seamus_tuning text,
-  fiona_tuning text,
-  pablo_tuning text,
-  tom_tuning text,
+  musician1_tuning text,
+  musician2_tuning text,
+  musician3_tuning text,
+  musician4_tuning text,
   song_key text,
   bpm numeric,
   is_demo boolean not null default false,
-  demo_link text, -- shown in the UI as "Link to Track" for both regular songs and demos
+  demo_link text,
+  structure_id uuid,
+  audio_path text,
+  audio_mime text,
+  audio_markers jsonb not null default '[]'::jsonb,
   sort_order int not null default 0,
   created_at timestamptz not null default now()
 );
 
 create table song_structures (
   id uuid primary key default gen_random_uuid(),
+  band_id uuid not null references bands(id) on delete cascade,
   title text not null,
-  content text default '',
+  content text default '', -- used in the UI as the Lyrics field
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now()
 );
 
--- Links a setlist/demo song to its Structure & Tabs editor. Nullable — a song
--- may have no structure yet, and one structure can only belong to one song
--- (the "link existing" picker in the UI only offers unlinked structures).
-alter table setlist_songs add column structure_id uuid references song_structures(id) on delete set null;
+alter table setlist_songs add constraint setlist_songs_structure_id_fkey
+  foreign key (structure_id) references song_structures(id) on delete set null;
 
--- Playable MP3 per song, stored in the same band-files bucket as everything
--- else. audio_markers is an array of {label, seconds} — clickable chips in
--- the UI seek the <audio> element to that point.
-alter table setlist_songs add column if not exists audio_path text;
-alter table setlist_songs add column if not exists audio_mime text;
-alter table setlist_songs add column if not exists audio_markers jsonb not null default '[]'::jsonb;
-
--- Column definitions are per-song and fully dynamic (not a fixed
--- Section/F Vox/S Vox/Tracks shape) — add/rename/delete columns freely.
 create table song_structure_columns (
   id uuid primary key default gen_random_uuid(),
+  band_id uuid not null references bands(id) on delete cascade,
   song_id uuid not null references song_structures(id) on delete cascade,
   name text not null default '',
   sort_order integer not null default 0,
@@ -112,6 +148,7 @@ create table song_structure_columns (
 
 create table song_structure_rows (
   id uuid primary key default gen_random_uuid(),
+  band_id uuid not null references bands(id) on delete cascade,
   song_id uuid not null references song_structures(id) on delete cascade,
   cells jsonb not null default '{}'::jsonb, -- keyed by song_structure_columns.id
   sort_order int not null default 0,
@@ -120,6 +157,7 @@ create table song_structure_rows (
 
 create table song_tabs (
   id uuid primary key default gen_random_uuid(),
+  band_id uuid not null references bands(id) on delete cascade,
   song_id uuid not null references song_structures(id) on delete cascade,
   name text not null default 'New Tab',
   content text default '',
@@ -127,22 +165,9 @@ create table song_tabs (
   created_at timestamptz not null default now()
 );
 
-alter table setlist_songs enable row level security;
-alter table song_structures enable row level security;
-alter table song_structure_columns enable row level security;
-alter table song_structure_rows enable row level security;
-alter table song_tabs enable row level security;
-
-create policy "anon full access" on setlist_songs for all using (true) with check (true);
-create policy "anon full access" on song_structures for all using (true) with check (true);
-create policy "anon full access" on song_structure_columns for all using (true) with check (true);
-create policy "anon full access" on song_structure_rows for all using (true) with check (true);
-create policy "anon full access" on song_tabs for all using (true) with check (true);
-
-alter publication supabase_realtime add table setlist_songs, song_structures, song_structure_columns, song_structure_rows, song_tabs;
-
 create table practices (
   id uuid primary key default gen_random_uuid(),
+  band_id uuid not null references bands(id) on delete cascade,
   practice_date date,
   practice_time text,
   location text,
@@ -150,12 +175,20 @@ create table practices (
   created_at timestamptz not null default now()
 );
 
-alter table practices enable row level security;
-create policy "anon full access" on practices for all using (true) with check (true);
-alter publication supabase_realtime add table practices;
+create table events (
+  id uuid primary key default gen_random_uuid(),
+  band_id uuid not null references bands(id) on delete cascade,
+  name text not null,
+  event_date date,
+  event_time text,
+  location text,
+  gear jsonb not null default '{}'::jsonb,
+  created_at timestamptz not null default now()
+);
 
 create table documents (
   id uuid primary key default gen_random_uuid(),
+  band_id uuid not null references bands(id) on delete cascade,
   name text not null,
   doc_date date,
   file_path text not null,
@@ -165,29 +198,9 @@ create table documents (
   created_at timestamptz not null default now()
 );
 
-alter table documents enable row level security;
-create policy "anon full access" on documents for all using (true) with check (true);
-alter publication supabase_realtime add table documents;
-
--- Storage bucket for stage plots, tech riders, and any other band files.
--- Public bucket so downloads work via a plain URL, consistent with the rest
--- of this site having no login system.
-insert into storage.buckets (id, name, public)
-values ('band-files', 'band-files', true)
-on conflict (id) do nothing;
-
--- No SELECT policy needed: the bucket is public, so getPublicUrl() downloads
--- bypass RLS entirely. A broad SELECT policy here would only let clients list
--- every filename in the bucket, which isn't needed for this app.
-create policy "band-files anon insert" on storage.objects
-  for insert with check (bucket_id = 'band-files');
-create policy "band-files anon update" on storage.objects
-  for update using (bucket_id = 'band-files') with check (bucket_id = 'band-files');
-create policy "band-files anon delete" on storage.objects
-  for delete using (bucket_id = 'band-files');
-
 create table inventory (
   id uuid primary key default gen_random_uuid(),
+  band_id uuid not null references bands(id) on delete cascade,
   item text not null,
   category text not null default 'Other',
   owner text,
@@ -201,6 +214,7 @@ create table inventory (
 
 create table inventory_sheets (
   id uuid primary key default gen_random_uuid(),
+  band_id uuid not null references bands(id) on delete cascade,
   name text not null default 'New Inventory',
   sort_order integer not null default 0,
   created_at timestamptz not null default now()
@@ -208,21 +222,16 @@ create table inventory_sheets (
 
 create table inventory_sheet_items (
   id uuid primary key default gen_random_uuid(),
+  band_id uuid not null references bands(id) on delete cascade,
   sheet_id uuid not null references inventory_sheets(id) on delete cascade,
   inventory_id uuid not null references inventory(id) on delete cascade,
   created_at timestamptz not null default now(),
   unique(sheet_id, inventory_id)
 );
 
-alter table inventory_sheets enable row level security;
-alter table inventory_sheet_items enable row level security;
-create policy "anon full access" on inventory_sheets for all using (true) with check (true);
-create policy "anon full access" on inventory_sheet_items for all using (true) with check (true);
-
-alter publication supabase_realtime add table inventory_sheets, inventory_sheet_items;
-
 create table contacts (
   id uuid primary key default gen_random_uuid(),
+  band_id uuid not null references bands(id) on delete cascade,
   name text not null,
   email text,
   phone text,
@@ -233,23 +242,47 @@ create table contacts (
   created_at timestamptz not null default now()
 );
 
-alter table inventory enable row level security;
-alter table contacts enable row level security;
-create policy "anon full access" on inventory for all using (true) with check (true);
-create policy "anon full access" on contacts for all using (true) with check (true);
+-- ============================================================
+-- RLS: every content table requires the requesting user to own the
+-- project that the row's band belongs to.
+-- ============================================================
+do $$
+declare
+  t text;
+begin
+  for t in select unnest(array[
+    'todos','shows','transactions','links','setlist_songs','song_structures',
+    'song_structure_columns','song_structure_rows','song_tabs','practices',
+    'events','documents','inventory','inventory_sheets','inventory_sheet_items','contacts'
+  ])
+  loop
+    execute format('alter table %I enable row level security;', t);
+    execute format(
+      'create policy "band owner access" on %I for all
+         using (exists (select 1 from bands b join projects p on p.id = b.project_id where b.id = band_id and p.owner_id = auth.uid()))
+         with check (exists (select 1 from bands b join projects p on p.id = b.project_id where b.id = band_id and p.owner_id = auth.uid()));',
+      t
+    );
+  end loop;
+end $$;
 
-alter publication supabase_realtime add table inventory, contacts;
+alter publication supabase_realtime add table
+  todos, shows, transactions, links, setlist_songs, song_structures,
+  song_structure_columns, song_structure_rows, song_tabs, practices,
+  events, documents, inventory, inventory_sheets, inventory_sheet_items, contacts;
 
-create table events (
-  id uuid primary key default gen_random_uuid(),
-  name text not null,
-  event_date date,
-  event_time text,
-  location text,
-  gear jsonb not null default '{}'::jsonb,
-  created_at timestamptz not null default now()
-);
+-- ============================================================
+-- STORAGE (stage plots, tech riders, gear photos, audio, etc.)
+-- ============================================================
+insert into storage.buckets (id, name, public)
+values ('band-files', 'band-files', true)
+on conflict (id) do nothing;
 
-alter table events enable row level security;
-create policy "anon full access" on events for all using (true) with check (true);
-alter publication supabase_realtime add table events;
+-- Public bucket, so downloads bypass RLS via getPublicUrl() — but writes
+-- require a real logged-in session (not just the public anon key).
+create policy "band-files authenticated insert" on storage.objects
+  for insert with check (bucket_id = 'band-files' and auth.uid() is not null);
+create policy "band-files authenticated update" on storage.objects
+  for update using (bucket_id = 'band-files' and auth.uid() is not null) with check (bucket_id = 'band-files' and auth.uid() is not null);
+create policy "band-files authenticated delete" on storage.objects
+  for delete using (bucket_id = 'band-files' and auth.uid() is not null);

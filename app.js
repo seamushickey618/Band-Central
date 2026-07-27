@@ -113,8 +113,8 @@ function todoFromRow(r){
            priority:r.priority||'medium', timeSensitive:!!r.time_sensitive, description:r.description||'' };
 }
 function setlistFromRow(r){
-  return { id:r.id, name:r.name, seamus:r.seamus_tuning, fiona:r.fiona_tuning, pablo:r.pablo_tuning,
-           tom:r.tom_tuning, key:r.song_key, bpm:r.bpm, isDemo:!!r.is_demo, demoLink:r.demo_link,
+  return { id:r.id, name:r.name, musician1:r.musician1_tuning, musician2:r.musician2_tuning, musician3:r.musician3_tuning,
+           musician4:r.musician4_tuning, key:r.song_key, bpm:r.bpm, isDemo:!!r.is_demo, demoLink:r.demo_link,
            structureId:r.structure_id, audioPath:r.audio_path, audioMime:r.audio_mime,
            audioMarkers: Array.isArray(r.audio_markers) ? r.audio_markers : [], sortOrder:r.sort_order };
 }
@@ -144,22 +144,22 @@ function documentFromRow(r){
 async function loadAll(){
   setStatus('loading data…');
   const [todosRes, showsRes, txnsRes, linksRes, setlistRes, structuresRes, structureColumnsRes, structureRowsRes, tabsRes, practicesRes, eventsRes, documentsRes, inventoryRes, contactsRes, sheetsRes, sheetItemsRes] = await Promise.all([
-    sb.from('todos').select('*').order('sort_order', {ascending:true}),
-    sb.from('shows').select('*'),
-    sb.from('transactions').select('*'),
-    sb.from('links').select('*').order('created_at', {ascending:true}),
-    sb.from('setlist_songs').select('*').order('sort_order', {ascending:true}),
-    sb.from('song_structures').select('*').order('created_at', {ascending:true}),
-    sb.from('song_structure_columns').select('*').order('sort_order', {ascending:true}),
-    sb.from('song_structure_rows').select('*').order('sort_order', {ascending:true}),
-    sb.from('song_tabs').select('*').order('sort_order', {ascending:true}),
-    sb.from('practices').select('*'),
-    sb.from('events').select('*'),
-    sb.from('documents').select('*').order('created_at', {ascending:false}),
-    sb.from('inventory').select('*').order('sort_order', {ascending:true}),
-    sb.from('contacts').select('*').order('sort_order', {ascending:true}),
-    sb.from('inventory_sheets').select('*').order('sort_order', {ascending:true}),
-    sb.from('inventory_sheet_items').select('*'),
+    sb.from('todos').select('*').eq('band_id', currentBandId).order('sort_order', {ascending:true}),
+    sb.from('shows').select('*').eq('band_id', currentBandId),
+    sb.from('transactions').select('*').eq('band_id', currentBandId),
+    sb.from('links').select('*').eq('band_id', currentBandId).order('created_at', {ascending:true}),
+    sb.from('setlist_songs').select('*').eq('band_id', currentBandId).order('sort_order', {ascending:true}),
+    sb.from('song_structures').select('*').eq('band_id', currentBandId).order('created_at', {ascending:true}),
+    sb.from('song_structure_columns').select('*').eq('band_id', currentBandId).order('sort_order', {ascending:true}),
+    sb.from('song_structure_rows').select('*').eq('band_id', currentBandId).order('sort_order', {ascending:true}),
+    sb.from('song_tabs').select('*').eq('band_id', currentBandId).order('sort_order', {ascending:true}),
+    sb.from('practices').select('*').eq('band_id', currentBandId),
+    sb.from('events').select('*').eq('band_id', currentBandId),
+    sb.from('documents').select('*').eq('band_id', currentBandId).order('created_at', {ascending:false}),
+    sb.from('inventory').select('*').eq('band_id', currentBandId).order('sort_order', {ascending:true}),
+    sb.from('contacts').select('*').eq('band_id', currentBandId).order('sort_order', {ascending:true}),
+    sb.from('inventory_sheets').select('*').eq('band_id', currentBandId).order('sort_order', {ascending:true}),
+    sb.from('inventory_sheet_items').select('*').eq('band_id', currentBandId),
   ]);
   if(todosRes.error || showsRes.error || txnsRes.error || linksRes.error || setlistRes.error || structuresRes.error || structureColumnsRes.error || structureRowsRes.error || tabsRes.error || practicesRes.error || eventsRes.error || documentsRes.error || inventoryRes.error || contactsRes.error || sheetsRes.error || sheetItemsRes.error){
     console.error(todosRes.error, showsRes.error, txnsRes.error, linksRes.error, setlistRes.error, structuresRes.error, structureColumnsRes.error, structureRowsRes.error, tabsRes.error, practicesRes.error, eventsRes.error, documentsRes.error, inventoryRes.error, contactsRes.error, sheetsRes.error, sheetItemsRes.error);
@@ -386,7 +386,7 @@ function setupAddTodo(){
     if(!v) return;
     input.value='';
     const nextOrder = Math.max(0, ...state.todos.map(t=>t.sortOrder||0)) + 1;
-    const {data, error} = await sb.from('todos').insert({text:v, done:false, sort_order:nextOrder}).select().single();
+    const {data, error} = await sb.from('todos').insert({text:v, done:false, sort_order:nextOrder, band_id:currentBandId}).select().single();
     if(error){ setStatus('Failed to add — try again.', true); return; }
     state.todos.push(todoFromRow(data));
     renderTodos();
@@ -478,7 +478,7 @@ function openLinkModal(existing){
       if(error){ console.error(error); Object.assign(existing, prev); renderLinks(); setStatus('Failed to save: '+error.message, true); }
     } else {
       modal.remove();
-      const {data, error} = await sb.from('links').insert({label, url, group_name:group}).select().single();
+      const {data, error} = await sb.from('links').insert({label, url, group_name:group, band_id:currentBandId}).select().single();
       if(error){ setStatus('Failed to add link.', true); return; }
       state.links.push(linkFromRow(data));
       renderLinks();
@@ -665,7 +665,7 @@ function openShowModal(existing){
       if(error){ console.error(error); Object.assign(existing, prev); refreshShowViews(); setStatus('Failed to save: '+error.message, true); }
     } else {
       modal.remove();
-      const {data, error} = await sb.from('shows').insert(payload).select().single();
+      const {data, error} = await sb.from('shows').insert({...payload, band_id:currentBandId}).select().single();
       if(error){ setStatus('Failed to add show.', true); return; }
       state.shows.push(showFromRow(data));
       refreshShowViews();
@@ -826,7 +826,7 @@ function openTxnModal(existing){
       if(error){ console.error(error); Object.assign(existing, prev); renderFinances(); setStatus('Failed to save: '+error.message, true); }
     } else {
       modal.remove();
-      const {data, error} = await sb.from('transactions').insert(payload).select().single();
+      const {data, error} = await sb.from('transactions').insert({...payload, band_id:currentBandId}).select().single();
       if(error){ setStatus('Failed to add transaction.', true); return; }
       state.transactions.push(txnFromRow(data));
       renderFinances();
@@ -851,10 +851,10 @@ function setlistRowHtml(s){
     <tr data-id="${s.id}" draggable="true">
       <td><span class="fc-row-handle" title="Drag to reorder">⠿</span></td>
       <td>${escapeHtml(s.name)}</td>
-      <td>${escapeHtml(s.seamus||'—')}</td>
-      <td>${escapeHtml(s.fiona||'—')}</td>
-      <td>${escapeHtml(s.pablo||'—')}</td>
-      <td>${escapeHtml(s.tom||'—')}</td>
+      <td>${escapeHtml(s.musician1||'—')}</td>
+      <td>${escapeHtml(s.musician2||'—')}</td>
+      <td>${escapeHtml(s.musician3||'—')}</td>
+      <td>${escapeHtml(s.musician4||'—')}</td>
       <td>${escapeHtml(s.key||'—')}</td>
       <td>${s.bpm!=null?escapeHtml(s.bpm):'—'}</td>
       <td>${s.demoLink ? `<a class="fc-link-name" href="${escapeHtml(s.demoLink)}" target="_blank" rel="noopener">listen ↗</a>` : '—'}</td>
@@ -998,10 +998,10 @@ function openSetlistModal(existing, isDemo){
     <h3>${isEdit ? 'Edit song' : (isDemo ? 'Add a demo' : 'Add a song')}</h3>
     <div class="fc-field"><label>Name</label><input id="sl-name" placeholder="Song title" value="${isEdit?escapeHtml(existing.name):''}"/></div>
     <div class="fc-form-grid">
-      <div class="fc-field"><label>Seamus Guit/Tuning</label><input id="sl-seamus" value="${isEdit?escapeHtml(existing.seamus||''):''}"/></div>
-      <div class="fc-field"><label>Fiona Tuning</label><input id="sl-fiona" value="${isEdit?escapeHtml(existing.fiona||''):''}"/></div>
-      <div class="fc-field"><label>Pablo Tuning</label><input id="sl-pablo" value="${isEdit?escapeHtml(existing.pablo||''):''}"/></div>
-      <div class="fc-field"><label>Tom Tuning</label><input id="sl-tom" value="${isEdit?escapeHtml(existing.tom||''):''}"/></div>
+      <div class="fc-field"><label>Musician 1 Tuning</label><input id="sl-musician1" value="${isEdit?escapeHtml(existing.musician1||''):''}"/></div>
+      <div class="fc-field"><label>Musician 2 Tuning</label><input id="sl-musician2" value="${isEdit?escapeHtml(existing.musician2||''):''}"/></div>
+      <div class="fc-field"><label>Musician 3 Tuning</label><input id="sl-musician3" value="${isEdit?escapeHtml(existing.musician3||''):''}"/></div>
+      <div class="fc-field"><label>Musician 4 Tuning</label><input id="sl-musician4" value="${isEdit?escapeHtml(existing.musician4||''):''}"/></div>
       <div class="fc-field"><label>Key</label><input id="sl-key" value="${isEdit?escapeHtml(existing.key||''):''}"/></div>
       <div class="fc-field"><label>BPM</label><input type="number" step="1" id="sl-bpm" value="${isEdit&&existing.bpm!=null?existing.bpm:''}"/></div>
     </div>
@@ -1068,10 +1068,10 @@ function openSetlistModal(existing, isDemo){
     setStatus('saving…');
     const payload = {
       name,
-      seamus_tuning: modal.querySelector('#sl-seamus').value.trim() || null,
-      fiona_tuning: modal.querySelector('#sl-fiona').value.trim() || null,
-      pablo_tuning: modal.querySelector('#sl-pablo').value.trim() || null,
-      tom_tuning: modal.querySelector('#sl-tom').value.trim() || null,
+      musician1_tuning: modal.querySelector('#sl-musician1').value.trim() || null,
+      musician2_tuning: modal.querySelector('#sl-musician2').value.trim() || null,
+      musician3_tuning: modal.querySelector('#sl-musician3').value.trim() || null,
+      musician4_tuning: modal.querySelector('#sl-musician4').value.trim() || null,
       song_key: modal.querySelector('#sl-key').value.trim() || null,
       bpm: bpmRaw ? Number(bpmRaw) : null,
       is_demo: isDemo,
@@ -1100,8 +1100,8 @@ function openSetlistModal(existing, isDemo){
       const prev = {...existing};
       Object.assign(existing, setlistFromRow({
         id: existing.id, sort_order: existing.sortOrder,
-        name: payload.name, seamus_tuning: payload.seamus_tuning, fiona_tuning: payload.fiona_tuning,
-        pablo_tuning: payload.pablo_tuning, tom_tuning: payload.tom_tuning, song_key: payload.song_key,
+        name: payload.name, musician1_tuning: payload.musician1_tuning, musician2_tuning: payload.musician2_tuning,
+        musician3_tuning: payload.musician3_tuning, musician4_tuning: payload.musician4_tuning, song_key: payload.song_key,
         bpm: payload.bpm, is_demo: payload.is_demo, demo_link: payload.demo_link,
         structure_id: existing.structureId, audio_path: payload.audio_path, audio_mime: payload.audio_mime,
         audio_markers: payload.audio_markers
@@ -1113,7 +1113,7 @@ function openSetlistModal(existing, isDemo){
     } else {
       payload.sort_order = state.setlist.filter(x=>x.isDemo===isDemo).length + 1;
       modal.remove();
-      const {data, error} = await sb.from('setlist_songs').insert(payload).select().single();
+      const {data, error} = await sb.from('setlist_songs').insert({...payload, band_id:currentBandId}).select().single();
       if(error){ setStatus('Failed to add song: '+error.message, true); return; }
       state.setlist.push(setlistFromRow(data));
       renderSetlist();
@@ -1142,7 +1142,7 @@ function refreshStructureViews(){
 
 async function addStructureColumn(songId){
   const sortOrder = Math.max(0, ...state.structureColumns.filter(c=>c.songId===songId).map(c=>c.sortOrder||0)) + 1;
-  const {data, error} = await sb.from('song_structure_columns').insert({song_id:songId, name:'', sort_order:sortOrder}).select().single();
+  const {data, error} = await sb.from('song_structure_columns').insert({song_id:songId, name:'', sort_order:sortOrder, band_id:currentBandId}).select().single();
   if(error){ setStatus('Failed to add column: '+error.message, true); return; }
   state.structureColumns.push(structureColumnFromRow(data));
   refreshStructureViews();
@@ -1292,7 +1292,7 @@ function openSongTabsModal(setlistSong){
       `;
       body.querySelector('#stm-close').addEventListener('click', ()=>{ activeStructureModalRefresh=null; modal.remove(); });
       body.querySelector('#stm-create').addEventListener('click', async ()=>{
-        const {data, error} = await sb.from('song_structures').insert({title:setlistSong.name}).select().single();
+        const {data, error} = await sb.from('song_structures').insert({title:setlistSong.name, band_id:currentBandId}).select().single();
         if(error){ setStatus('Failed to create: '+error.message, true); return; }
         const newStructure = structureFromRow(data);
         state.structures.push(newStructure);
@@ -1422,7 +1422,7 @@ function openStructureRowModal(songId, existing){
     } else {
       const payload = { song_id:songId, cells, sort_order: state.structureRows.filter(r=>r.songId===songId).length + 1 };
       modal.remove();
-      const {data, error} = await sb.from('song_structure_rows').insert(payload).select().single();
+      const {data, error} = await sb.from('song_structure_rows').insert({...payload, band_id:currentBandId}).select().single();
       if(error){ setStatus('Failed to add row: '+error.message, true); return; }
       state.structureRows.push(structureRowFromRow(data));
       refreshStructureViews();
@@ -1465,7 +1465,7 @@ function openTabModal(songId, existing){
     } else {
       const payload = { song_id:songId, name, content, sort_order: state.tabs.filter(t=>t.songId===songId).length + 1 };
       modal.remove();
-      const {data, error} = await sb.from('song_tabs').insert(payload).select().single();
+      const {data, error} = await sb.from('song_tabs').insert({...payload, band_id:currentBandId}).select().single();
       if(error){ setStatus('Failed to add tab: '+error.message, true); return; }
       state.tabs.push(tabFromRow(data));
       refreshStructureViews();
@@ -1564,7 +1564,7 @@ function openPracticeModal(existing){
       if(error){ console.error(error); Object.assign(existing, prev); refreshPracticeViews(); setStatus('Failed to save: '+error.message, true); }
     } else {
       modal.remove();
-      const {data, error} = await sb.from('practices').insert(payload).select().single();
+      const {data, error} = await sb.from('practices').insert({...payload, band_id:currentBandId}).select().single();
       if(error){ setStatus('Failed to add: '+error.message, true); return; }
       state.practices.push(practiceFromRow(data));
       refreshPracticeViews();
@@ -1674,7 +1674,7 @@ function openEventModal(existing){
       if(error){ console.error(error); Object.assign(existing, prev); refreshEventViews(); setStatus('Failed to save: '+error.message, true); }
     } else {
       modal.remove();
-      const {data, error} = await sb.from('events').insert(payload).select().single();
+      const {data, error} = await sb.from('events').insert({...payload, band_id:currentBandId}).select().single();
       if(error){ setStatus('Failed to add: '+error.message, true); return; }
       state.events.push(eventFromRow(data));
       refreshEventViews();
@@ -1807,7 +1807,7 @@ async function uploadOneFile(file){
     mime_type: file.type || null,
     file_size: file.size || null
   };
-  const {data, error} = await sb.from('documents').insert(payload).select().single();
+  const {data, error} = await sb.from('documents').insert({...payload, band_id:currentBandId}).select().single();
   if(error){ setStatus('Failed to save file record: '+error.message, true); return null; }
   return documentFromRow(data);
 }
@@ -1947,7 +1947,7 @@ function renderInventorySheetMenu(){
   });
   document.getElementById('new-inventory-sheet-btn').addEventListener('click', async ()=>{
     const sortOrder = Math.max(0, ...state.inventorySheets.map(s=>s.sortOrder||0)) + 1;
-    const {data, error} = await sb.from('inventory_sheets').insert({name:'New Inventory', sort_order:sortOrder}).select().single();
+    const {data, error} = await sb.from('inventory_sheets').insert({name:'New Inventory', sort_order:sortOrder, band_id:currentBandId}).select().single();
     if(error){ setStatus('Failed to create sheet: '+error.message, true); return; }
     state.inventorySheets.push(inventorySheetFromRow(data));
     activeInventoryView = data.id;
@@ -2165,7 +2165,7 @@ function openInventoryModal(existing){
     } else {
       payload.sort_order = Math.max(0, ...state.inventory.map(x=>x.sortOrder||0)) + 1;
       modal.remove();
-      const {data, error} = await sb.from('inventory').insert(payload).select().single();
+      const {data, error} = await sb.from('inventory').insert({...payload, band_id:currentBandId}).select().single();
       if(error){ setStatus('Failed to add item: '+error.message, true); return; }
       state.inventory.push(inventoryFromRow(data));
       renderInventoryTab();
@@ -2212,7 +2212,7 @@ function renderInventorySheetChecklist(){
     cb.addEventListener('change', async e=>{
       const invId = e.target.dataset.invId;
       if(e.target.checked){
-        const {data, error} = await sb.from('inventory_sheet_items').insert({sheet_id:sheet.id, inventory_id:invId}).select().single();
+        const {data, error} = await sb.from('inventory_sheet_items').insert({sheet_id:sheet.id, inventory_id:invId, band_id:currentBandId}).select().single();
         if(error){ console.error(error); e.target.checked = false; setStatus('Failed to save: '+error.message, true); return; }
         state.inventorySheetItems.push(inventorySheetItemFromRow(data));
       } else {
@@ -2387,7 +2387,7 @@ function openContactModal(existing){
     } else {
       payload.sort_order = Math.max(0, ...state.contacts.map(x=>x.sortOrder||0)) + 1;
       modal.remove();
-      const {data, error} = await sb.from('contacts').insert(payload).select().single();
+      const {data, error} = await sb.from('contacts').insert({...payload, band_id:currentBandId}).select().single();
       if(error){ setStatus('Failed to add contact: '+error.message, true); return; }
       state.contacts.push(contactFromRow(data));
       renderContacts();
@@ -2442,66 +2442,243 @@ async function initApp(){
   setupDropzone();
   setupAddInventory();
   setupInventorySheetActions();
-  setupInventoryGate();
   setupAddContact();
   await loadAll();
   setupRealtime();
 }
 
-// ---------- site lock ----------
-// Client-side only: keeps casual visitors out, but the Supabase key in this
-// file grants access on its own, so this is not a substitute for real auth.
-const SITE_USERNAME = 'fleetingcolours';
-const SITE_PASSWORD = 'yeahigotalot';
-const SITE_AUTH_KEY = 'fc-site-unlocked';
+// ============================================================
+// Real authentication (Supabase Auth) + multi-tenant project/band model.
+// Every table is scoped by band_id, enforced server-side via RLS — the
+// client-side currentBandId below is for UX (which band's data to show),
+// not the actual security boundary. The security boundary is in the
+// database: a user can only ever read/write rows belonging to a band
+// under a project they own.
+// ============================================================
+let currentBandId = null;
+let currentProject = null;
 
-function unlockSite(){
+function showScreen(id){
+  ['site-lock','dashboard-screen','stub-screen','band-switch-screen'].forEach(s=>{
+    document.getElementById(s).style.display = (s===id) ? 'flex' : 'none';
+  });
+  document.body.classList.add('locked'); // hides the main app header/content
+}
+
+function showApp(){
   document.body.classList.remove('locked');
-  document.getElementById('site-lock').style.display = 'none';
-  initApp();
+  ['site-lock','dashboard-screen','stub-screen','band-switch-screen'].forEach(s=>{
+    document.getElementById(s).style.display = 'none';
+  });
+}
+
+// ---------- sign in / sign up / forgot password ----------
+function showLockPanel(panel){
+  ['lock-signin','lock-signup','lock-forgot'].forEach(id=>{
+    document.getElementById(id).style.display = (id===panel) ? 'block' : 'none';
+  });
 }
 
 function setupSiteLock(){
-  if(localStorage.getItem(SITE_AUTH_KEY) === 'true'){
-    unlockSite();
-    return;
-  }
-  const userInput = document.getElementById('lock-username');
+  const emailInput = document.getElementById('lock-email');
   const passInput = document.getElementById('lock-password');
   const errorEl = document.getElementById('lock-error');
-  function attempt(){
-    if(userInput.value.trim() === SITE_USERNAME && passInput.value === SITE_PASSWORD){
-      localStorage.setItem(SITE_AUTH_KEY, 'true');
-      unlockSite();
-    } else {
-      errorEl.style.display = 'block';
-      passInput.value = '';
-    }
+  async function attemptSignIn(){
+    errorEl.style.display = 'none';
+    const email = emailInput.value.trim();
+    const password = passInput.value;
+    if(!email || !password) return;
+    const { error } = await sb.auth.signInWithPassword({ email, password });
+    if(error){ errorEl.textContent = error.message; errorEl.style.display = 'block'; return; }
+    afterLogin();
   }
-  document.getElementById('lock-submit').addEventListener('click', attempt);
-  [userInput, passInput].forEach(el=>{
-    el.addEventListener('keydown', e=>{ if(e.key==='Enter') attempt(); });
+  document.getElementById('lock-submit').addEventListener('click', attemptSignIn);
+  [emailInput, passInput].forEach(el=>{
+    el.addEventListener('keydown', e=>{ if(e.key==='Enter') attemptSignIn(); });
   });
-}
 
-// ---------- inventory password gate (separate from any site-wide login) ----------
-const INVENTORY_PASSWORD = 'worldsavior5';
+  document.getElementById('show-signup').addEventListener('click', e=>{ e.preventDefault(); showLockPanel('lock-signup'); });
+  document.getElementById('show-signin-from-signup').addEventListener('click', e=>{ e.preventDefault(); showLockPanel('lock-signin'); });
+  document.getElementById('signup-submit').addEventListener('click', async ()=>{
+    const errEl = document.getElementById('signup-error');
+    const okEl = document.getElementById('signup-success');
+    errEl.style.display = 'none'; okEl.style.display = 'none';
+    const username = document.getElementById('signup-username').value.trim();
+    const email = document.getElementById('signup-email').value.trim();
+    const password = document.getElementById('signup-password').value;
+    const confirm = document.getElementById('signup-password-confirm').value;
+    if(!username){ errEl.textContent = 'Choose a username.'; errEl.style.display='block'; return; }
+    if(!/^[a-zA-Z0-9_]{3,20}$/.test(username)){ errEl.textContent = 'Username must be 3-20 characters: letters, numbers, underscores only.'; errEl.style.display='block'; return; }
+    if(!email || !password){ errEl.textContent = 'Email and password are required.'; errEl.style.display='block'; return; }
+    if(password.length < 6){ errEl.textContent = 'Password must be at least 6 characters.'; errEl.style.display='block'; return; }
+    if(password !== confirm){ errEl.textContent = 'Passwords do not match.'; errEl.style.display='block'; return; }
 
-function setupInventoryGate(){
-  document.getElementById('see-inventory-btn').addEventListener('click', ()=>{
-    const entered = prompt('Inventory password:');
-    if(entered === null) return;
-    if(entered === INVENTORY_PASSWORD){
-      document.getElementById('inventory-locked-gate').style.display = 'none';
-      document.getElementById('inventory-protected').style.display = 'block';
+    const { data, error } = await sb.auth.signUp({ email, password });
+    if(error){ errEl.textContent = error.message; errEl.style.display='block'; return; }
+    if(!data.user){ okEl.textContent = 'Account created — check your email to confirm, then sign in.'; okEl.style.display='block'; return; }
+
+    const { error: profileErr } = await sb.from('profiles').insert({ id: data.user.id, username, email });
+    if(profileErr){
+      if(profileErr.message && profileErr.message.includes('duplicate')){
+        errEl.textContent = 'That username is already taken.';
+      } else {
+        errEl.textContent = profileErr.message;
+      }
+      errEl.style.display = 'block';
+      return;
+    }
+    if(data.session){
+      afterLogin();
     } else {
-      alert('Incorrect password.');
+      okEl.textContent = 'Account created — check your email to confirm, then sign in.';
+      okEl.style.display = 'block';
     }
   });
-  document.getElementById('hide-inventory-btn').addEventListener('click', ()=>{
-    document.getElementById('inventory-protected').style.display = 'none';
-    document.getElementById('inventory-locked-gate').style.display = 'block';
+
+  document.getElementById('show-forgot').addEventListener('click', e=>{ e.preventDefault(); showLockPanel('lock-forgot'); });
+  document.getElementById('show-signin-from-forgot').addEventListener('click', e=>{ e.preventDefault(); showLockPanel('lock-signin'); });
+  document.getElementById('forgot-submit').addEventListener('click', async ()=>{
+    const errEl = document.getElementById('forgot-error');
+    const okEl = document.getElementById('forgot-success');
+    errEl.style.display = 'none'; okEl.style.display = 'none';
+    const email = document.getElementById('forgot-email').value.trim();
+    if(!email){ errEl.textContent = 'Enter your email first.'; errEl.style.display='block'; return; }
+    const { error } = await sb.auth.resetPasswordForEmail(email);
+    if(error){ errEl.textContent = error.message; errEl.style.display='block'; return; }
+    okEl.textContent = 'Reset link sent — check your email.';
+    okEl.style.display = 'block';
   });
 }
 
-setupSiteLock();
+async function checkExistingSession(){
+  const { data: { session } } = await sb.auth.getSession();
+  if(session){ afterLogin(); } else { showScreen('site-lock'); setupSiteLock(); }
+}
+
+async function afterLogin(){
+  showScreen('dashboard-screen');
+  await showDashboard();
+}
+
+document.getElementById('logout-btn').addEventListener('click', async ()=>{
+  await sb.auth.signOut();
+  location.reload();
+});
+document.getElementById('dashboard-logout').addEventListener('click', async e=>{
+  e.preventDefault();
+  await sb.auth.signOut();
+  location.reload();
+});
+document.getElementById('back-to-dashboard-btn').addEventListener('click', ()=>{
+  location.reload();
+});
+
+// ---------- dashboard: list + create projects ----------
+async function showDashboard(){
+  const { data: { user } } = await sb.auth.getUser();
+  const { data: profile } = await sb.from('profiles').select('username').eq('id', user.id).single();
+  document.getElementById('dashboard-username').textContent = profile ? profile.username : user.email;
+
+  const { data: projects, error } = await sb.from('projects').select('*').eq('owner_id', user.id).order('created_at', {ascending:true});
+  const listEl = document.getElementById('dashboard-project-list');
+  if(error || !projects || projects.length===0){
+    listEl.innerHTML = '<p class="fc-empty">No projects yet — start one below.</p>';
+  } else {
+    listEl.innerHTML = projects.map(p=>`
+      <div class="fc-dashboard-project-row" data-id="${p.id}" data-type="${p.project_type}">
+        <div><div class="name">${escapeHtml(p.name)}</div><div class="type">${escapeHtml(p.project_type.replace('_',' '))}</div></div>
+        <span>Enter →</span>
+      </div>
+    `).join('');
+    listEl.querySelectorAll('.fc-dashboard-project-row').forEach(row=>{
+      row.addEventListener('click', ()=>enterProject(projects.find(p=>p.id===row.dataset.id)));
+    });
+  }
+
+  document.querySelectorAll('.fc-project-type-btn').forEach(btn=>{
+    btn.onclick = () => createProject(btn.dataset.type);
+  });
+}
+
+async function createProject(type){
+  const name = prompt(
+    type==='single_band' ? "Your band's name:" :
+    type==='multi_band' ? "Name for this collection of bands:" :
+    "Project name:"
+  );
+  if(!name || !name.trim()) return;
+  const { data: { user } } = await sb.auth.getUser();
+  const { data: project, error } = await sb.from('projects').insert({ owner_id:user.id, name:name.trim(), project_type:type }).select().single();
+  if(error){ alert('Failed to create project: '+error.message); return; }
+
+  if(type === 'single_band'){
+    const { data: band, error: bandErr } = await sb.from('bands').insert({ project_id:project.id, name:project.name }).select().single();
+    if(bandErr){ alert('Failed to set up band: '+bandErr.message); return; }
+    enterProject(project);
+  } else if(type === 'multi_band'){
+    enterProject(project);
+  } else {
+    enterProject(project);
+  }
+}
+
+async function enterProject(project){
+  currentProject = project;
+  if(project.project_type === 'label' || project.project_type === 'promoter'){
+    document.getElementById('stub-title').textContent = project.name + ' — ' + (project.project_type==='label' ? 'Label' : 'Promoter') + ' project';
+    showScreen('stub-screen');
+    return;
+  }
+  if(project.project_type === 'single_band'){
+    const { data: bands, error } = await sb.from('bands').select('*').eq('project_id', project.id).limit(1);
+    if(error || !bands || bands.length===0){ alert('Could not load this project.'); showScreen('dashboard-screen'); return; }
+    enterBand(bands[0]);
+    return;
+  }
+  // multi_band
+  showBandSwitcher(project);
+}
+
+document.getElementById('stub-back-btn').addEventListener('click', ()=>showScreen('dashboard-screen'));
+
+// ---------- multi-band switcher ----------
+async function showBandSwitcher(project){
+  document.getElementById('band-switch-project-name').textContent = project.name;
+  showScreen('band-switch-screen');
+  await refreshBandSwitcherList(project);
+  document.getElementById('add-band-btn').onclick = async ()=>{
+    const nameInput = document.getElementById('new-band-name');
+    const name = nameInput.value.trim();
+    if(!name) return;
+    const { error } = await sb.from('bands').insert({ project_id:project.id, name });
+    if(error){ alert('Failed to add band: '+error.message); return; }
+    nameInput.value = '';
+    await refreshBandSwitcherList(project);
+  };
+}
+
+async function refreshBandSwitcherList(project){
+  const { data: bands, error } = await sb.from('bands').select('*').eq('project_id', project.id).order('created_at', {ascending:true});
+  const listEl = document.getElementById('band-switch-list');
+  if(error || !bands || bands.length===0){
+    listEl.innerHTML = '<p class="fc-empty">No bands yet — add one below.</p>';
+    return;
+  }
+  listEl.innerHTML = bands.map(b=>`
+    <div class="fc-band-switch-row" data-id="${b.id}"><span>${escapeHtml(b.name)}</span><span>Enter →</span></div>
+  `).join('');
+  listEl.querySelectorAll('.fc-band-switch-row').forEach(row=>{
+    row.addEventListener('click', ()=>enterBand(bands.find(b=>b.id===row.dataset.id)));
+  });
+}
+
+document.getElementById('band-switch-back').addEventListener('click', e=>{ e.preventDefault(); showScreen('dashboard-screen'); showDashboard(); });
+
+function enterBand(band){
+  currentBandId = band.id;
+  document.getElementById('current-band-name').textContent = band.name;
+  showApp();
+  initApp();
+}
+
+checkExistingSession();
