@@ -26,23 +26,25 @@ create policy "users can update own profile" on profiles for update using (auth.
 -- ============================================================
 -- A project is what a user creates after signing up. project_type drives
 -- which template/UI they land in:
---   'single_band' -> the full band hub, scoped to exactly one auto-created band
---   'multi_band'  -> a collection of separate bands under one project
---   'label'       -> in development (stub screen for now)
---   'promoter'    -> in development (stub screen for now)
+--   'band'     -> the full band hub, scoped to exactly one auto-created band
+--   'label'    -> in development (stub screen for now)
+--   'promoter' -> in development (stub screen for now)
+-- Reorderable within its section on the dashboard (My Bands / My Labels /
+-- My Promoters) via sort_order.
 create table projects (
   id uuid primary key default gen_random_uuid(),
   owner_id uuid not null references auth.users(id) on delete cascade,
   name text not null,
-  project_type text not null check (project_type in ('label','promoter','single_band','multi_band')),
+  project_type text not null check (project_type in ('label','promoter','band')),
+  sort_order integer not null default 0,
   created_at timestamptz not null default now()
 );
 alter table projects enable row level security;
 create policy "owner full access" on projects for all
   using (owner_id = auth.uid()) with check (owner_id = auth.uid());
 
--- A band is one isolated "band hub" instance. single_band projects get
--- exactly one (auto-created); multi_band projects can have several.
+-- A band is one isolated "band hub" instance. Every 'band' project gets
+-- exactly one, auto-created alongside the project itself.
 create table bands (
   id uuid primary key default gen_random_uuid(),
   project_id uuid not null references projects(id) on delete cascade,

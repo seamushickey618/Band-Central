@@ -366,32 +366,19 @@ body.locked .fc-header, body.locked .fc-main, body.locked .fc-status-bar{ displa
 }
 .fc-lock-links a:hover{color:var(--blue); border-color:var(--blue);}
 
-.fc-project-type-grid{display:grid; grid-template-columns:1fr 1fr; gap:12px;}
-.fc-project-type-btn{
-  display:flex; flex-direction:column; gap:6px; text-align:left;
-  background:var(--paper); border:1.5px solid var(--line); border-radius:6px;
-  padding:14px; cursor:pointer; transition:border-color .12s, transform .1s;
-  font-family:'Work Sans',sans-serif;
-}
-.fc-project-type-btn:hover{border-color:var(--ink); transform:translateY(-1px);}
-.fc-project-type-btn strong{font-family:'Bebas Neue',sans-serif; font-size:18px; letter-spacing:.02em;}
-.fc-project-type-btn span{font-size:12px; color:var(--ink-soft);}
-
 .fc-dashboard-project-row{
-  display:flex; align-items:center; justify-content:space-between; gap:10px;
+  display:flex; align-items:center; gap:10px;
   padding:12px 14px; background:var(--paper-2); border:1.5px solid var(--line);
-  border-radius:6px; margin-bottom:10px; cursor:pointer;
+  border-radius:6px; margin-bottom:10px;
 }
-.fc-dashboard-project-row:hover{border-color:var(--ink);}
+.fc-dashboard-project-row.dragging{opacity:0.4;}
+.fc-dashboard-project-row.drag-over{border-color:var(--blue);}
 .fc-dashboard-project-row .name{font-family:'Bebas Neue',sans-serif; font-size:18px;}
-.fc-dashboard-project-row .type{font-family:'IBM Plex Mono',monospace; font-size:10.5px; color:var(--ink-soft); text-transform:uppercase;}
-
-.fc-band-switch-row{
-  display:flex; align-items:center; justify-content:space-between; gap:10px;
-  padding:10px 14px; background:var(--paper-2); border:1.5px solid var(--line);
-  border-radius:6px; margin-bottom:8px; cursor:pointer;
+.fc-dashboard-project-row .project-enter{
+  font-family:'IBM Plex Mono',monospace; font-size:12px; color:var(--ink-soft);
+  cursor:pointer; white-space:nowrap;
 }
-.fc-band-switch-row:hover{border-color:var(--ink);}
+.fc-dashboard-project-row .project-enter:hover{color:var(--blue);}
 
 /* ---------- inventory password gate ---------- */
 .fc-inventory-locked{
@@ -445,32 +432,32 @@ body.locked .fc-header, body.locked .fc-main, body.locked .fc-status-bar{ displa
 
 <!-- ================= DASHBOARD (project picker) ================= -->
 <div id="dashboard-screen" class="fc-lock-overlay" style="display:none; align-items:flex-start; padding-top:60px;">
-  <div style="width:100%; max-width:720px;">
+  <div style="width:100%; max-width:760px;">
     <div class="fc-word" style="margin-bottom:6px;">BAND CENTRAL</div>
     <p class="fc-note" style="margin-top:0; margin-bottom:24px;">Signed in as <span id="dashboard-username"></span> · <a href="#" id="dashboard-logout">Log out</a></p>
 
-    <div id="dashboard-project-list"></div>
-
-    <div class="fc-card" style="margin-top:20px;">
-      <div class="fc-section-title" style="margin-top:0;">Start a new project</div>
-      <div class="fc-project-type-grid">
-        <button class="fc-project-type-btn" data-type="single_band">
-          <strong>Single Band</strong>
-          <span>One band's full hub — shows, songs, finances, everything.</span>
-        </button>
-        <button class="fc-project-type-btn" data-type="multi_band">
-          <strong>Multiple Bands</strong>
-          <span>A collection of separate, customizable single-band sites.</span>
-        </button>
-        <button class="fc-project-type-btn" data-type="label">
-          <strong>Label</strong>
-          <span>In development.</span>
-        </button>
-        <button class="fc-project-type-btn" data-type="promoter">
-          <strong>Promoter</strong>
-          <span>In development.</span>
-        </button>
+    <div class="fc-card" style="margin-bottom:16px;">
+      <div class="fc-card-head">
+        <div class="fc-section-title" style="margin-top:0;">My Bands</div>
+        <button class="fc-btn small" id="add-band-project-btn">+ Add Band</button>
       </div>
+      <div id="dashboard-band-list"></div>
+    </div>
+
+    <div class="fc-card" style="margin-bottom:16px;">
+      <div class="fc-card-head">
+        <div class="fc-section-title" style="margin-top:0;">My Labels</div>
+        <button class="fc-btn small" id="add-label-project-btn">+ Add Label</button>
+      </div>
+      <div id="dashboard-label-list"></div>
+    </div>
+
+    <div class="fc-card">
+      <div class="fc-card-head">
+        <div class="fc-section-title" style="margin-top:0;">My Promoters</div>
+        <button class="fc-btn small" id="add-promoter-project-btn">+ Add Promoter</button>
+      </div>
+      <div id="dashboard-promoter-list"></div>
     </div>
   </div>
 </div>
@@ -480,20 +467,8 @@ body.locked .fc-header, body.locked .fc-main, body.locked .fc-status-bar{ displa
   <div style="width:100%; max-width:520px; text-align:center;">
     <div class="fc-word" style="margin-bottom:16px; justify-content:center;">BAND CENTRAL</div>
     <h1 style="margin:0 0 10px;" id="stub-title">This project type</h1>
-    <p class="fc-note" style="margin-bottom:20px;">This project type is still in development. Check back soon — in the meantime you can still create a Single Band or Multiple Bands project.</p>
+    <p class="fc-note" style="margin-bottom:20px;">This project type is still in development. Check back soon.</p>
     <button class="fc-btn" id="stub-back-btn">Back to Dashboard</button>
-  </div>
-</div>
-
-<!-- ================= BAND SWITCHER (Multiple Bands projects) ================= -->
-<div id="band-switch-screen" class="fc-lock-overlay" style="display:none; align-items:flex-start; padding-top:60px;">
-  <div style="width:100%; max-width:600px;">
-    <div class="fc-word" style="margin-bottom:6px;">BAND CENTRAL</div>
-    <p class="fc-note" style="margin-top:0;" id="band-switch-project-name"></p>
-    <div id="band-switch-list" style="margin:20px 0;"></div>
-    <div class="fc-field"><label>Add a new band to this project</label><input id="new-band-name" placeholder="Band name"/></div>
-    <button class="fc-btn" id="add-band-btn">+ Add Band</button>
-    <div style="margin-top:20px;"><a href="#" id="band-switch-back">← Back to Dashboard</a></div>
   </div>
 </div>
 

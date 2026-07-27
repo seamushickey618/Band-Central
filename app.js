@@ -2459,7 +2459,7 @@ let currentBandId = null;
 let currentProject = null;
 
 function showScreen(id){
-  ['site-lock','dashboard-screen','stub-screen','band-switch-screen'].forEach(s=>{
+  ['site-lock','dashboard-screen','stub-screen'].forEach(s=>{
     document.getElementById(s).style.display = (s===id) ? 'flex' : 'none';
   });
   document.body.classList.add('locked'); // hides the main app header/content
@@ -2467,7 +2467,7 @@ function showScreen(id){
 
 function showApp(){
   document.body.classList.remove('locked');
-  ['site-lock','dashboard-screen','stub-screen','band-switch-screen'].forEach(s=>{
+  ['site-lock','dashboard-screen','stub-screen'].forEach(s=>{
     document.getElementById(s).style.display = 'none';
   });
 }
@@ -2596,105 +2596,133 @@ document.getElementById('back-to-dashboard-btn').addEventListener('click', ()=>{
 });
 
 // ---------- dashboard: list + create projects ----------
+let draggedProjectId = null;
+
 async function showDashboard(){
   const { data: { user } } = await sb.auth.getUser();
   const { data: profile } = await sb.from('profiles').select('username').eq('id', user.id).single();
   document.getElementById('dashboard-username').textContent = profile ? profile.username : user.email;
 
-  const { data: projects, error } = await sb.from('projects').select('*').eq('owner_id', user.id).order('created_at', {ascending:true});
-  const listEl = document.getElementById('dashboard-project-list');
-  if(error || !projects || projects.length===0){
-    listEl.innerHTML = '<p class="fc-empty">No projects yet — start one below.</p>';
-  } else {
-    listEl.innerHTML = projects.map(p=>`
-      <div class="fc-dashboard-project-row" data-id="${p.id}" data-type="${p.project_type}">
-        <div><div class="name">${escapeHtml(p.name)}</div><div class="type">${escapeHtml(p.project_type.replace('_',' '))}</div></div>
-        <span>Enter →</span>
-      </div>
-    `).join('');
-    listEl.querySelectorAll('.fc-dashboard-project-row').forEach(row=>{
-      row.addEventListener('click', ()=>enterProject(projects.find(p=>p.id===row.dataset.id)));
-    });
-  }
+  const { data: projects, error } = await sb.from('projects').select('*').eq('owner_id', user.id).order('sort_order', {ascending:true});
+  window.__dashboardProjects = (error || !projects) ? [] : projects;
 
-  document.querySelectorAll('.fc-project-type-btn').forEach(btn=>{
-    btn.onclick = () => createProject(btn.dataset.type);
+  renderDashboardSection('band', 'dashboard-band-list');
+  renderDashboardSection('label', 'dashboard-label-list');
+  renderDashboardSection('promoter', 'dashboard-promoter-list');
+
+  document.getElementById('add-band-project-btn').onclick = () => createProject('band');
+  document.getElementById('add-label-project-btn').onclick = () => createProject('label');
+  document.getElementById('add-promoter-project-btn').onclick = () => createProject('promoter');
+}
+
+function renderDashboardSection(type, containerId){
+  const items = window.__dashboardProjects.filter(p=>p.project_type===type);
+  const listEl = document.getElementById(containerId);
+  if(items.length===0){
+    listEl.innerHTML = `<p class="fc-empty">None yet — add one above.</p>`;
+    return;
+  }
+  listEl.innerHTML = items.map(p=>`
+    <div class="fc-dashboard-project-row" data-id="${p.id}" draggable="true">
+      <span class="fc-row-handle" title="Drag to reorder">⠿</span>
+      <div style="flex:1;"><div class="name">${escapeHtml(p.name)}</div></div>
+      <button class="fc-icon-btn danger project-del" title="Delete" data-id="${p.id}">✕</button>
+      <span class="project-enter" data-id="${p.id}">Enter →</span>
+    </div>
+  `).join('');
+
+  listEl.querySelectorAll('.fc-dashboard-project-row').forEach(row=>{
+    row.addEventListener('dragstart', e=>{
+      draggedProjectId = row.dataset.id;
+      e.dataTransfer.effectAllowed = 'move';
+      row.classList.add('dragging');
+    });
+    row.addEventListener('dragend', ()=>{
+      draggedProjectId = null;
+      listEl.querySelectorAll('.fc-dashboard-project-row').forEach(x=>x.classList.remove('dragging','drag-over'));
+    });
+    row.addEventListener('dragover', e=>{
+      e.preventDefault();
+      if(row.dataset.id === draggedProjectId) return;
+      row.classList.add('drag-over');
+    });
+    row.addEventListener('dragleave', ()=>row.classList.remove('drag-over'));
+    row.addEventListener('drop', e=>{
+      e.preventDefault();
+      row.classList.remove('drag-over');
+      if(!draggedProjectId || draggedProjectId === row.dataset.id) return;
+      reorderProjects(type, containerId, draggedProjectId, row.dataset.id);
+    });
   });
+  listEl.querySelectorAll('.project-enter').forEach(el=>{
+    el.addEventListener('click', ()=>{
+      const p = window.__dashboardProjects.find(x=>x.id===el.dataset.id);
+      if(p) enterProject(p);
+    });
+  });
+  listEl.querySelectorAll('.project-del').forEach(btn=>{
+    btn.addEventListener('click', async e=>{
+      e.stopPropagation();
+      const id = btn.dataset.id;
+      const p = window.__dashboardProjects.find(x=>x.id===id);
+      if(!confirm(`Delete "${p.name}"? This permanently removes everything in it.`)) return;
+      const { error } = await sb.from('projects').delete().eq('id', id);
+      if(error){ alert('Failed to delete: '+error.message); return; }
+      window.__dashboardProjects = window.__dashboardProjects.filter(x=>x.id!==id);
+      renderDashboardSection(type, containerId);
+    });
+  });
+}
+
+async function reorderProjects(type, containerId, draggedId, targetId){
+  const group = window.__dashboardProjects.filter(p=>p.project_type===type);
+  const fromIdx = group.findIndex(p=>p.id===draggedId);
+  const toIdx = group.findIndex(p=>p.id===targetId);
+  if(fromIdx===-1 || toIdx===-1) return;
+  const [moved] = group.splice(fromIdx, 1);
+  group.splice(toIdx, 0, moved);
+  group.forEach((p,i)=>{ p.sort_order = i+1; });
+  renderDashboardSection(type, containerId);
+  const results = await Promise.all(group.map(p => sb.from('projects').update({sort_order:p.sort_order}).eq('id', p.id)));
+  const failed = results.find(r=>r.error);
+  if(failed){ console.error(failed.error); alert('Failed to save new order: '+failed.error.message); await showDashboard(); }
 }
 
 async function createProject(type){
   const name = prompt(
-    type==='single_band' ? "Your band's name:" :
-    type==='multi_band' ? "Name for this collection of bands:" :
-    "Project name:"
+    type==='band' ? "Band name:" :
+    type==='label' ? "Label name:" :
+    "Promoter name:"
   );
   if(!name || !name.trim()) return;
   const { data: { user } } = await sb.auth.getUser();
-  const { data: project, error } = await sb.from('projects').insert({ owner_id:user.id, name:name.trim(), project_type:type }).select().single();
-  if(error){ alert('Failed to create project: '+error.message); return; }
+  const existingOfType = window.__dashboardProjects.filter(p=>p.project_type===type);
+  const sort_order = existingOfType.length + 1;
+  const { data: project, error } = await sb.from('projects').insert({ owner_id:user.id, name:name.trim(), project_type:type, sort_order }).select().single();
+  if(error){ alert('Failed to create: '+error.message); return; }
 
-  if(type === 'single_band'){
-    const { data: band, error: bandErr } = await sb.from('bands').insert({ project_id:project.id, name:project.name }).select().single();
+  if(type === 'band'){
+    const { error: bandErr } = await sb.from('bands').insert({ project_id:project.id, name:project.name });
     if(bandErr){ alert('Failed to set up band: '+bandErr.message); return; }
-    enterProject(project);
-  } else if(type === 'multi_band'){
-    enterProject(project);
-  } else {
-    enterProject(project);
   }
+  window.__dashboardProjects.push(project);
+  const containerId = type==='band' ? 'dashboard-band-list' : type==='label' ? 'dashboard-label-list' : 'dashboard-promoter-list';
+  renderDashboardSection(type, containerId);
 }
 
 async function enterProject(project){
   currentProject = project;
   if(project.project_type === 'label' || project.project_type === 'promoter'){
-    document.getElementById('stub-title').textContent = project.name + ' — ' + (project.project_type==='label' ? 'Label' : 'Promoter') + ' project';
+    document.getElementById('stub-title').textContent = project.name + ' — ' + (project.project_type==='label' ? 'Label' : 'Promoter');
     showScreen('stub-screen');
     return;
   }
-  if(project.project_type === 'single_band'){
-    const { data: bands, error } = await sb.from('bands').select('*').eq('project_id', project.id).limit(1);
-    if(error || !bands || bands.length===0){ alert('Could not load this project.'); showScreen('dashboard-screen'); return; }
-    enterBand(bands[0]);
-    return;
-  }
-  // multi_band
-  showBandSwitcher(project);
+  const { data: bands, error } = await sb.from('bands').select('*').eq('project_id', project.id).limit(1);
+  if(error || !bands || bands.length===0){ alert('Could not load this band.'); showScreen('dashboard-screen'); return; }
+  enterBand(bands[0]);
 }
 
-document.getElementById('stub-back-btn').addEventListener('click', ()=>showScreen('dashboard-screen'));
-
-// ---------- multi-band switcher ----------
-async function showBandSwitcher(project){
-  document.getElementById('band-switch-project-name').textContent = project.name;
-  showScreen('band-switch-screen');
-  await refreshBandSwitcherList(project);
-  document.getElementById('add-band-btn').onclick = async ()=>{
-    const nameInput = document.getElementById('new-band-name');
-    const name = nameInput.value.trim();
-    if(!name) return;
-    const { error } = await sb.from('bands').insert({ project_id:project.id, name });
-    if(error){ alert('Failed to add band: '+error.message); return; }
-    nameInput.value = '';
-    await refreshBandSwitcherList(project);
-  };
-}
-
-async function refreshBandSwitcherList(project){
-  const { data: bands, error } = await sb.from('bands').select('*').eq('project_id', project.id).order('created_at', {ascending:true});
-  const listEl = document.getElementById('band-switch-list');
-  if(error || !bands || bands.length===0){
-    listEl.innerHTML = '<p class="fc-empty">No bands yet — add one below.</p>';
-    return;
-  }
-  listEl.innerHTML = bands.map(b=>`
-    <div class="fc-band-switch-row" data-id="${b.id}"><span>${escapeHtml(b.name)}</span><span>Enter →</span></div>
-  `).join('');
-  listEl.querySelectorAll('.fc-band-switch-row').forEach(row=>{
-    row.addEventListener('click', ()=>enterBand(bands.find(b=>b.id===row.dataset.id)));
-  });
-}
-
-document.getElementById('band-switch-back').addEventListener('click', e=>{ e.preventDefault(); showScreen('dashboard-screen'); showDashboard(); });
+document.getElementById('stub-back-btn').addEventListener('click', ()=>{ showScreen('dashboard-screen'); showDashboard(); });
 
 function enterBand(band){
   currentBandId = band.id;
