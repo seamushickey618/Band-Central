@@ -6,7 +6,7 @@ const SUPABASE_URL = 'https://mvfrulwessdepnpcnglp.supabase.co';
 const SUPABASE_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Im12ZnJ1bHdlc3NkZXBucGNuZ2xwIiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODUxNzQ4MjMsImV4cCI6MjEwMDc1MDgyM30.gHIzOcYfps2r9_pJvPtBJ2g8vdss3g79Q8M5OGN3PUw';
 const sb = supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
 
-let state = { todos: [], shows: [], transactions: [], links: [], setlist: [], structures: [], structureColumns: [], structureRows: [], tabs: [], practices: [], events: [], documents: [], inventory: [], contacts: [], inventorySheets: [], inventorySheetItems: [] };
+let state = { todos: [], shows: [], transactions: [], links: [], setlist: [], setlists: [], setlistItems: [], structures: [], structureColumns: [], structureRows: [], tabs: [], practices: [], events: [], documents: [], inventory: [], contacts: [], inventorySheets: [], inventorySheetItems: [] };
 const FILES_BUCKET = 'band-files';
 
 const GEAR_ITEMS = ['HiWatt Head & Cab','JC 60','JC 40','Carr Belray','Bass Amp','Drum Kit','Kick Pedal','Throne','Snare','Cymbals'];
@@ -116,7 +116,14 @@ function setlistFromRow(r){
   return { id:r.id, name:r.name, musician1:r.musician1_tuning, musician2:r.musician2_tuning, musician3:r.musician3_tuning,
            musician4:r.musician4_tuning, key:r.song_key, bpm:r.bpm, isDemo:!!r.is_demo, demoLink:r.demo_link,
            structureId:r.structure_id, audioPath:r.audio_path, audioMime:r.audio_mime,
-           audioMarkers: Array.isArray(r.audio_markers) ? r.audio_markers : [], sortOrder:r.sort_order };
+           audioMarkers: Array.isArray(r.audio_markers) ? r.audio_markers : [], sortOrder:r.sort_order,
+           isrc:r.isrc, upc:r.upc, releaseDate:r.release_date };
+}
+function setlistDefFromRow(r){
+  return { id:r.id, name:r.name, sortOrder:r.sort_order };
+}
+function setlistItemFromRow(r){
+  return { id:r.id, setlistId:r.setlist_id, songId:r.song_id, sortOrder:r.sort_order };
 }
 function structureFromRow(r){
   return { id:r.id, title:r.title, lyrics:r.content||'' };
@@ -143,12 +150,14 @@ function documentFromRow(r){
 // ---------- data loading ----------
 async function loadAll(){
   setStatus('loading data…');
-  const [todosRes, showsRes, txnsRes, linksRes, setlistRes, structuresRes, structureColumnsRes, structureRowsRes, tabsRes, practicesRes, eventsRes, documentsRes, inventoryRes, contactsRes, sheetsRes, sheetItemsRes] = await Promise.all([
+  const [todosRes, showsRes, txnsRes, linksRes, setlistRes, setlistsRes, setlistItemsRes, structuresRes, structureColumnsRes, structureRowsRes, tabsRes, practicesRes, eventsRes, documentsRes, inventoryRes, contactsRes, sheetsRes, sheetItemsRes] = await Promise.all([
     sb.from('todos').select('*').eq('band_id', currentBandId).order('sort_order', {ascending:true}),
     sb.from('shows').select('*').eq('band_id', currentBandId),
     sb.from('transactions').select('*').eq('band_id', currentBandId),
     sb.from('links').select('*').eq('band_id', currentBandId).order('created_at', {ascending:true}),
     sb.from('setlist_songs').select('*').eq('band_id', currentBandId).order('sort_order', {ascending:true}),
+    sb.from('setlists').select('*').eq('band_id', currentBandId).order('sort_order', {ascending:true}),
+    sb.from('setlist_items').select('*').eq('band_id', currentBandId).order('sort_order', {ascending:true}),
     sb.from('song_structures').select('*').eq('band_id', currentBandId).order('created_at', {ascending:true}),
     sb.from('song_structure_columns').select('*').eq('band_id', currentBandId).order('sort_order', {ascending:true}),
     sb.from('song_structure_rows').select('*').eq('band_id', currentBandId).order('sort_order', {ascending:true}),
@@ -161,8 +170,8 @@ async function loadAll(){
     sb.from('inventory_sheets').select('*').eq('band_id', currentBandId).order('sort_order', {ascending:true}),
     sb.from('inventory_sheet_items').select('*').eq('band_id', currentBandId),
   ]);
-  if(todosRes.error || showsRes.error || txnsRes.error || linksRes.error || setlistRes.error || structuresRes.error || structureColumnsRes.error || structureRowsRes.error || tabsRes.error || practicesRes.error || eventsRes.error || documentsRes.error || inventoryRes.error || contactsRes.error || sheetsRes.error || sheetItemsRes.error){
-    console.error(todosRes.error, showsRes.error, txnsRes.error, linksRes.error, setlistRes.error, structuresRes.error, structureColumnsRes.error, structureRowsRes.error, tabsRes.error, practicesRes.error, eventsRes.error, documentsRes.error, inventoryRes.error, contactsRes.error, sheetsRes.error, sheetItemsRes.error);
+  if(todosRes.error || showsRes.error || txnsRes.error || linksRes.error || setlistRes.error || setlistsRes.error || setlistItemsRes.error || structuresRes.error || structureColumnsRes.error || structureRowsRes.error || tabsRes.error || practicesRes.error || eventsRes.error || documentsRes.error || inventoryRes.error || contactsRes.error || sheetsRes.error || sheetItemsRes.error){
+    console.error(todosRes.error, showsRes.error, txnsRes.error, linksRes.error, setlistRes.error, setlistsRes.error, setlistItemsRes.error, structuresRes.error, structureColumnsRes.error, structureRowsRes.error, tabsRes.error, practicesRes.error, eventsRes.error, documentsRes.error, inventoryRes.error, contactsRes.error, sheetsRes.error, sheetItemsRes.error);
     setStatus('Could not load data — check your Supabase connection.', true);
     return;
   }
@@ -171,6 +180,8 @@ async function loadAll(){
   state.transactions = txnsRes.data.map(txnFromRow);
   state.links = linksRes.data.map(linkFromRow);
   state.setlist = setlistRes.data.map(setlistFromRow);
+  state.setlists = setlistsRes.data.map(setlistDefFromRow);
+  state.setlistItems = setlistItemsRes.data.map(setlistItemFromRow);
   state.structures = structuresRes.data.map(structureFromRow);
   state.structureColumns = structureColumnsRes.data.map(structureColumnFromRow);
   state.structureRows = structureRowsRes.data.map(structureRowFromRow);
@@ -851,6 +862,7 @@ function setlistRowHtml(s){
     <tr data-id="${s.id}" draggable="true">
       <td><span class="fc-row-handle" title="Drag to reorder">⠿</span></td>
       <td>${escapeHtml(s.name)}</td>
+      <td><span class="fc-status-tag ${s.isDemo?'demo':'finished'}">${s.isDemo?'Demo':'Finished'}</span></td>
       <td>${escapeHtml(s.musician1||'—')}</td>
       <td>${escapeHtml(s.musician2||'—')}</td>
       <td>${escapeHtml(s.musician3||'—')}</td>
@@ -858,6 +870,9 @@ function setlistRowHtml(s){
       <td>${escapeHtml(s.key||'—')}</td>
       <td>${s.bpm!=null?escapeHtml(s.bpm):'—'}</td>
       <td>${s.demoLink ? `<a class="fc-link-name" href="${escapeHtml(s.demoLink)}" target="_blank" rel="noopener">listen ↗</a>` : '—'}</td>
+      <td>${escapeHtml(s.isrc||'—')}</td>
+      <td>${escapeHtml(s.upc||'—')}</td>
+      <td>${s.releaseDate ? fmtDate(s.releaseDate) : '—'}</td>
       <td>
         ${ s.audioPath ? `
           <div class="fc-audio-cell">
@@ -877,23 +892,49 @@ function setlistRowHtml(s){
   `;
 }
 
+let activeSetlistView = 'catalog';
 let draggedSetlistId = null;
+let draggedSetlistItemId = null;
 
 function renderSetlist(){
-  const setSongs = state.setlist.filter(s=>!s.isDemo);
-  const demoSongs = state.setlist.filter(s=>s.isDemo);
+  renderSetlistMenu();
+  if(activeSetlistView === 'catalog'){
+    document.getElementById('songs-catalog-view').style.display = 'block';
+    document.getElementById('songs-setlist-view').style.display = 'none';
+    renderSongsCatalog();
+  } else {
+    const stillExists = state.setlists.some(sl=>sl.id===activeSetlistView);
+    if(!stillExists){ activeSetlistView = 'catalog'; renderSetlist(); return; }
+    document.getElementById('songs-catalog-view').style.display = 'none';
+    document.getElementById('songs-setlist-view').style.display = 'block';
+    renderSetlistItemsView(activeSetlistView);
+  }
+}
 
-  const setBody = document.querySelector('#setlist-table tbody');
-  setBody.innerHTML = setSongs.length
-    ? setSongs.map(s=>setlistRowHtml(s)).join('')
-    : `<tr><td colspan="12" class="fc-empty">No songs yet.</td></tr>`;
+function renderSetlistMenu(){
+  const wrap = document.getElementById('setlist-menu');
+  const pills = [];
+  pills.push(`<button class="fc-sheet-pill ${activeSetlistView==='catalog'?'active':''}" data-view="catalog">All Songs</button>`);
+  [...state.setlists].sort((a,b)=>(a.sortOrder||0)-(b.sortOrder||0)).forEach(sl=>{
+    pills.push(`<button class="fc-sheet-pill ${activeSetlistView===sl.id?'active':''}" data-view="${sl.id}">${escapeHtml(sl.name)}</button>`);
+  });
+  pills.push(`<button class="fc-sheet-pill new-sheet" id="new-setlist-btn">+ New Setlist</button>`);
+  wrap.innerHTML = pills.join('');
+  wrap.querySelectorAll('.fc-sheet-pill[data-view]').forEach(btn=>{
+    btn.addEventListener('click', ()=>{ activeSetlistView = btn.dataset.view; renderSetlist(); });
+  });
+  const newBtn = document.getElementById('new-setlist-btn');
+  if(newBtn) newBtn.addEventListener('click', createSetlist);
+}
 
-  const demoBody = document.querySelector('#demos-table tbody');
-  demoBody.innerHTML = demoSongs.length
-    ? demoSongs.map(s=>setlistRowHtml(s)).join('')
-    : `<tr><td colspan="12" class="fc-empty">No demos in progress yet.</td></tr>`;
+function renderSongsCatalog(){
+  const songs = [...state.setlist].sort((a,b)=>(a.sortOrder||0)-(b.sortOrder||0));
+  const body = document.querySelector('#setlist-table tbody');
+  body.innerHTML = songs.length
+    ? songs.map(s=>setlistRowHtml(s)).join('')
+    : `<tr><td colspan="16" class="fc-empty">No songs yet.</td></tr>`;
 
-  document.querySelectorAll('#setlist-table tbody tr[data-id], #demos-table tbody tr[data-id]').forEach(row=>{
+  body.querySelectorAll('tr[data-id]').forEach(row=>{
     row.addEventListener('dragstart', e=>{
       draggedSetlistId = row.dataset.id;
       e.dataTransfer.effectAllowed = 'move';
@@ -901,7 +942,7 @@ function renderSetlist(){
     });
     row.addEventListener('dragend', ()=>{
       draggedSetlistId = null;
-      document.querySelectorAll('#setlist-table tbody tr, #demos-table tbody tr').forEach(x=>x.classList.remove('dragging','drag-over'));
+      body.querySelectorAll('tr').forEach(x=>x.classList.remove('dragging','drag-over'));
     });
     row.addEventListener('dragover', e=>{
       e.preventDefault();
@@ -918,32 +959,33 @@ function renderSetlist(){
     });
   });
 
-  document.querySelectorAll('#setlist-table .setlist-del, #demos-table .setlist-del').forEach(btn=>{
+  body.querySelectorAll('.setlist-del').forEach(btn=>{
     btn.addEventListener('click', async e=>{
       const id = e.target.closest('tr').dataset.id;
-      if(!confirm('Delete this song?')) return;
+      if(!confirm('Delete this song? It will also be removed from any setlists.')) return;
       const removed = state.setlist.find(x=>x.id===id);
       state.setlist = state.setlist.filter(x=>x.id!==id);
+      state.setlistItems = state.setlistItems.filter(it=>it.songId!==id);
       renderSetlist();
       const {error} = await sb.from('setlist_songs').delete().eq('id', id);
       if(error){ console.error(error); state.setlist.push(removed); renderSetlist(); setStatus('Failed to delete: '+error.message, true); }
     });
   });
-  document.querySelectorAll('#setlist-table .setlist-edit, #demos-table .setlist-edit').forEach(btn=>{
+  body.querySelectorAll('.setlist-edit').forEach(btn=>{
     btn.addEventListener('click', e=>{
       const id = e.target.closest('tr').dataset.id;
       const s = state.setlist.find(x=>x.id===id);
-      openSetlistModal(s, s.isDemo);
+      openSetlistModal(s);
     });
   });
-  document.querySelectorAll('.song-tabs-btn').forEach(btn=>{
+  body.querySelectorAll('.song-tabs-btn').forEach(btn=>{
     btn.addEventListener('click', e=>{
       const id = e.target.closest('tr').dataset.id;
       const s = state.setlist.find(x=>x.id===id);
       openSongTabsModal(s);
     });
   });
-  document.querySelectorAll('.fc-marker-chip').forEach(chip=>{
+  body.querySelectorAll('.fc-marker-chip').forEach(chip=>{
     chip.addEventListener('click', ()=>{
       const audio = document.getElementById('song-audio-'+chip.dataset.audioId);
       if(!audio) return;
@@ -954,10 +996,7 @@ function renderSetlist(){
 }
 
 async function reorderSetlist(draggedId, targetId){
-  const dragged = state.setlist.find(x=>x.id===draggedId);
-  const target = state.setlist.find(x=>x.id===targetId);
-  if(!dragged || !target || dragged.isDemo !== target.isDemo) return;
-  const group = state.setlist.filter(s=>s.isDemo===dragged.isDemo).sort((a,b)=>(a.sortOrder||0)-(b.sortOrder||0));
+  const group = [...state.setlist].sort((a,b)=>(a.sortOrder||0)-(b.sortOrder||0));
   const fromIdx = group.findIndex(s=>s.id===draggedId);
   const toIdx = group.findIndex(s=>s.id===targetId);
   if(fromIdx===-1 || toIdx===-1) return;
@@ -968,6 +1007,131 @@ async function reorderSetlist(draggedId, targetId){
   const results = await Promise.all(group.map(s => sb.from('setlist_songs').update({sort_order:s.sortOrder}).eq('id', s.id)));
   const failed = results.find(r=>r.error);
   if(failed){ console.error(failed.error); setStatus('Failed to save new order: '+failed.error.message, true); await loadAll(); }
+}
+
+// ---------- setlists (curated, orderable subsets of the song catalog) ----------
+async function createSetlist(){
+  const name = prompt('Setlist name:');
+  if(!name || !name.trim()) return;
+  const sort_order = state.setlists.length + 1;
+  const {data, error} = await sb.from('setlists').insert({name:name.trim(), sort_order, band_id:currentBandId}).select().single();
+  if(error){ alert('Failed to create setlist: '+error.message); return; }
+  state.setlists.push(setlistDefFromRow(data));
+  activeSetlistView = data.id;
+  renderSetlist();
+}
+
+function renameSetlist(sl){
+  const newName = prompt('Rename setlist:', sl.name);
+  if(newName===null || !newName.trim()) return;
+  const prev = sl.name;
+  sl.name = newName.trim();
+  renderSetlist();
+  sb.from('setlists').update({name:sl.name}).eq('id', sl.id).then(({error})=>{
+    if(error){ console.error(error); sl.name = prev; renderSetlist(); setStatus('Failed to rename: '+error.message, true); }
+  });
+}
+
+async function deleteSetlistFn(sl){
+  if(!confirm(`Delete the setlist "${sl.name}"? The songs themselves won't be deleted, just this list.`)) return;
+  state.setlists = state.setlists.filter(x=>x.id!==sl.id);
+  state.setlistItems = state.setlistItems.filter(x=>x.setlistId!==sl.id);
+  activeSetlistView = 'catalog';
+  renderSetlist();
+  const {error} = await sb.from('setlists').delete().eq('id', sl.id);
+  if(error){ console.error(error); setStatus('Failed to delete: '+error.message, true); await loadAll(); }
+}
+
+async function addSongToSetlist(setlistId, songId){
+  const existingCount = state.setlistItems.filter(it=>it.setlistId===setlistId).length;
+  const {data, error} = await sb.from('setlist_items').insert({setlist_id:setlistId, song_id:songId, sort_order:existingCount+1, band_id:currentBandId}).select().single();
+  if(error){ alert('Failed to add: '+error.message); return; }
+  state.setlistItems.push(setlistItemFromRow(data));
+  renderSetlist();
+}
+
+async function reorderSetlistItems(setlistId, draggedItemId, targetItemId){
+  const group = state.setlistItems.filter(it=>it.setlistId===setlistId).sort((a,b)=>(a.sortOrder||0)-(b.sortOrder||0));
+  const fromIdx = group.findIndex(it=>it.id===draggedItemId);
+  const toIdx = group.findIndex(it=>it.id===targetItemId);
+  if(fromIdx===-1 || toIdx===-1) return;
+  const [moved] = group.splice(fromIdx, 1);
+  group.splice(toIdx, 0, moved);
+  group.forEach((it,i)=>{ it.sortOrder = i+1; });
+  renderSetlist();
+  const results = await Promise.all(group.map(it => sb.from('setlist_items').update({sort_order:it.sortOrder}).eq('id', it.id)));
+  const failed = results.find(r=>r.error);
+  if(failed){ console.error(failed.error); setStatus('Failed to save order: '+failed.error.message, true); await loadAll(); }
+}
+
+function renderSetlistItemsView(setlistId){
+  const sl = state.setlists.find(x=>x.id===setlistId);
+  document.getElementById('setlist-name-display').textContent = sl.name;
+
+  const items = state.setlistItems.filter(it=>it.setlistId===setlistId).sort((a,b)=>(a.sortOrder||0)-(b.sortOrder||0));
+  const body = document.querySelector('#setlist-items-table tbody');
+  body.innerHTML = items.length ? items.map(it=>{
+    const song = state.setlist.find(s=>s.id===it.songId);
+    if(!song) return '';
+    return `
+      <tr data-itemid="${it.id}" draggable="true">
+        <td><span class="fc-row-handle" title="Drag to reorder">⠿</span></td>
+        <td>${escapeHtml(song.name)}</td>
+        <td>${escapeHtml(song.key||'—')}</td>
+        <td>${song.bpm!=null?escapeHtml(song.bpm):'—'}</td>
+        <td>${song.demoLink ? `<a class="fc-link-name" href="${escapeHtml(song.demoLink)}" target="_blank" rel="noopener">listen ↗</a>` : '—'}</td>
+        <td><button class="fc-icon-btn danger setlist-item-remove" title="Remove from setlist">✕</button></td>
+      </tr>
+    `;
+  }).join('') : `<tr><td colspan="6" class="fc-empty">No songs in this setlist yet — add one above.</td></tr>`;
+
+  const usedIds = new Set(items.map(it=>it.songId));
+  const selectEl = document.getElementById('setlist-add-song-select');
+  const available = state.setlist.filter(s=>!usedIds.has(s.id)).sort((a,b)=>a.name.localeCompare(b.name));
+  selectEl.innerHTML = '<option value="">— choose a song —</option>' + available.map(s=>`<option value="${s.id}">${escapeHtml(s.name)}</option>`).join('');
+  selectEl.onchange = async ()=>{
+    const songId = selectEl.value;
+    if(!songId) return;
+    await addSongToSetlist(setlistId, songId);
+    selectEl.value = '';
+  };
+
+  body.querySelectorAll('tr[data-itemid]').forEach(row=>{
+    row.addEventListener('dragstart', e=>{
+      draggedSetlistItemId = row.dataset.itemid;
+      e.dataTransfer.effectAllowed = 'move';
+      row.classList.add('dragging');
+    });
+    row.addEventListener('dragend', ()=>{
+      draggedSetlistItemId = null;
+      body.querySelectorAll('tr').forEach(x=>x.classList.remove('dragging','drag-over'));
+    });
+    row.addEventListener('dragover', e=>{
+      e.preventDefault();
+      if(row.dataset.itemid === draggedSetlistItemId) return;
+      row.classList.add('drag-over');
+    });
+    row.addEventListener('dragleave', ()=>row.classList.remove('drag-over'));
+    row.addEventListener('drop', e=>{
+      e.preventDefault();
+      row.classList.remove('drag-over');
+      if(!draggedSetlistItemId || draggedSetlistItemId === row.dataset.itemid) return;
+      reorderSetlistItems(setlistId, draggedSetlistItemId, row.dataset.itemid);
+    });
+  });
+  body.querySelectorAll('.setlist-item-remove').forEach(btn=>{
+    btn.addEventListener('click', async e=>{
+      const itemId = e.target.closest('tr').dataset.itemid;
+      const removed = state.setlistItems.find(x=>x.id===itemId);
+      state.setlistItems = state.setlistItems.filter(x=>x.id!==itemId);
+      renderSetlist();
+      const {error} = await sb.from('setlist_items').delete().eq('id', itemId);
+      if(error){ console.error(error); state.setlistItems.push(removed); renderSetlist(); setStatus('Failed to remove: '+error.message, true); }
+    });
+  });
+
+  document.getElementById('rename-setlist-btn').onclick = () => renameSetlist(sl);
+  document.getElementById('delete-setlist-btn').onclick = () => deleteSetlistFn(sl);
 }
 
 function parseMMSS(str){
@@ -992,11 +1156,14 @@ function markerRowHtml(label, seconds){
   `;
 }
 
-function openSetlistModal(existing, isDemo){
+function openSetlistModal(existing){
   const isEdit = !!existing;
   const modal = openModal(`
-    <h3>${isEdit ? 'Edit song' : (isDemo ? 'Add a demo' : 'Add a song')}</h3>
+    <h3>${isEdit ? 'Edit song' : 'Add a song'}</h3>
     <div class="fc-field"><label>Name</label><input id="sl-name" placeholder="Song title" value="${isEdit?escapeHtml(existing.name):''}"/></div>
+    <label style="display:flex; align-items:center; gap:6px; text-transform:none; font-family:inherit; font-size:13px; margin-bottom:14px;">
+      <input type="checkbox" id="sl-is-demo" style="width:auto;" ${!isEdit || existing.isDemo ? 'checked' : ''}/> This is a demo (uncheck once finished/released)
+    </label>
     <div class="fc-form-grid">
       <div class="fc-field"><label>Musician 1 Tuning</label><input id="sl-musician1" value="${isEdit?escapeHtml(existing.musician1||''):''}"/></div>
       <div class="fc-field"><label>Musician 2 Tuning</label><input id="sl-musician2" value="${isEdit?escapeHtml(existing.musician2||''):''}"/></div>
@@ -1006,6 +1173,13 @@ function openSetlistModal(existing, isDemo){
       <div class="fc-field"><label>BPM</label><input type="number" step="1" id="sl-bpm" value="${isEdit&&existing.bpm!=null?existing.bpm:''}"/></div>
     </div>
     <div class="fc-field"><label>Link to Track</label><input id="sl-demolink" placeholder="https://open.spotify.com/… or drive link" value="${isEdit?escapeHtml(existing.demoLink||''):''}"/></div>
+
+    <div class="fc-subsection-title" style="margin-top:0;">Release Info</div>
+    <div class="fc-form-grid">
+      <div class="fc-field"><label>ISRC</label><input id="sl-isrc" placeholder="QZZ7R2469162" value="${isEdit?escapeHtml(existing.isrc||''):''}"/></div>
+      <div class="fc-field"><label>UPC</label><input id="sl-upc" placeholder="199097560334" value="${isEdit?escapeHtml(existing.upc||''):''}"/></div>
+      <div class="fc-field"><label>Release Date</label><input type="date" id="sl-release-date" value="${isEdit?(existing.releaseDate||''):''}"/></div>
+    </div>
 
     <div class="fc-field"><label>MP3</label>
       ${ isEdit && existing.audioPath ? `
@@ -1041,8 +1215,9 @@ function openSetlistModal(existing, isDemo){
 
   if(isEdit){
     modal.querySelector('#sl-delete').addEventListener('click', async ()=>{
-      if(!confirm('Delete this song?')) return;
+      if(!confirm('Delete this song? It will also be removed from any setlists.')) return;
       state.setlist = state.setlist.filter(x=>x.id!==existing.id);
+      state.setlistItems = state.setlistItems.filter(it=>it.songId!==existing.id);
       renderSetlist(); modal.remove();
       if(existing.audioPath) await sb.storage.from(FILES_BUCKET).remove([existing.audioPath]);
       const {error} = await sb.from('setlist_songs').delete().eq('id', existing.id);
@@ -1057,6 +1232,7 @@ function openSetlistModal(existing, isDemo){
     const audioFile = modal.querySelector('#sl-audio').files[0];
     const removeAudioEl = modal.querySelector('#sl-audio-remove');
     const removeAudio = removeAudioEl ? removeAudioEl.checked : false;
+    const isDemo = modal.querySelector('#sl-is-demo').checked;
 
     const markers = [];
     modal.querySelectorAll('#sl-markers .fc-marker-row').forEach(row=>{
@@ -1076,6 +1252,9 @@ function openSetlistModal(existing, isDemo){
       bpm: bpmRaw ? Number(bpmRaw) : null,
       is_demo: isDemo,
       demo_link: demoLinkEl ? (demoLinkEl.value.trim() || null) : (isEdit ? existing.demoLink : null),
+      isrc: modal.querySelector('#sl-isrc').value.trim() || null,
+      upc: modal.querySelector('#sl-upc').value.trim() || null,
+      release_date: modal.querySelector('#sl-release-date').value || null,
       audio_markers: markers
     };
 
@@ -1104,14 +1283,14 @@ function openSetlistModal(existing, isDemo){
         musician3_tuning: payload.musician3_tuning, musician4_tuning: payload.musician4_tuning, song_key: payload.song_key,
         bpm: payload.bpm, is_demo: payload.is_demo, demo_link: payload.demo_link,
         structure_id: existing.structureId, audio_path: payload.audio_path, audio_mime: payload.audio_mime,
-        audio_markers: payload.audio_markers
+        audio_markers: payload.audio_markers, isrc: payload.isrc, upc: payload.upc, release_date: payload.release_date
       }));
       renderSetlist(); modal.remove();
       const {error} = await sb.from('setlist_songs').update(payload).eq('id', existing.id);
       if(error){ console.error(error); Object.assign(existing, prev); renderSetlist(); setStatus('Failed to save: '+error.message, true); }
       else setStatus('synced · ' + new Date().toLocaleTimeString());
     } else {
-      payload.sort_order = state.setlist.filter(x=>x.isDemo===isDemo).length + 1;
+      payload.sort_order = state.setlist.length + 1;
       modal.remove();
       const {data, error} = await sb.from('setlist_songs').insert({...payload, band_id:currentBandId}).select().single();
       if(error){ setStatus('Failed to add song: '+error.message, true); return; }
@@ -1128,8 +1307,7 @@ function wireMarkerRemoveButtons(modal){
 }
 
 function setupAddSetlist(){
-  document.getElementById('add-setlist-btn').addEventListener('click', ()=>openSetlistModal(null, false));
-  document.getElementById('add-demo-btn').addEventListener('click', ()=>openSetlistModal(null, true));
+  document.getElementById('add-setlist-btn').addEventListener('click', ()=>openSetlistModal(null));
 }
 
 // ---------- song structure & tabs (per-song modal, reachable from the Songs page) ----------
@@ -2443,8 +2621,118 @@ async function initApp(){
   setupAddInventory();
   setupInventorySheetActions();
   setupAddContact();
+  setupTeamButton();
   await loadAll();
   setupRealtime();
+}
+
+const SECTION_LABELS = { shows:'Shows', finances:'Finances', songs:'Songs', documentation:'Documentation', contacts:'Contacts' };
+
+function setupTeamButton(){
+  document.getElementById('team-btn').onclick = openTeamModal;
+}
+
+async function openTeamModal(){
+  const { data: { user } } = await sb.auth.getUser();
+  const { data: myMembership } = await sb.from('band_members').select('role').eq('band_id', currentBandId).eq('user_id', user.id).single();
+  const isOwner = myMembership && myMembership.role === 'owner';
+
+  const modal = openModal(`<div id="team-modal-body"></div>`);
+  modal.querySelector('.fc-modal').classList.add('wide');
+
+  async function render(){
+    const body = modal.querySelector('#team-modal-body');
+    const [membersRes, restrictedRes, invitesRes] = await Promise.all([
+      sb.from('band_members').select('id, role, user_id').eq('band_id', currentBandId),
+      sb.from('band_restricted_sections').select('section').eq('band_id', currentBandId),
+      isOwner ? sb.from('band_invites').select('*').eq('band_id', currentBandId).eq('status','pending') : Promise.resolve({data:[]}),
+    ]);
+    let members = membersRes.data || [];
+    if(members.length){
+      const { data: profilesData } = await sb.from('profiles').select('id, username, email').in('id', members.map(m=>m.user_id));
+      const byId = Object.fromEntries((profilesData||[]).map(p=>[p.id,p]));
+      members = members.map(m=>({...m, profile: byId[m.user_id]}));
+    }
+    const restricted = new Set((restrictedRes.data||[]).map(r=>r.section));
+    const invites = invitesRes.data || [];
+
+    body.innerHTML = `
+      <h3>Team</h3>
+      <div class="fc-subsection-title" style="margin-top:0;">Members</div>
+      ${members.map(m=>`
+        <div class="fc-checklist-row">
+          <span class="fc-checklist-item">${escapeHtml(m.profile ? (m.profile.username||m.profile.email) : 'Unknown')}</span>
+          <span class="fc-tag">${escapeHtml(m.role)}</span>
+        </div>
+      `).join('') || '<div class="fc-empty">No members yet.</div>'}
+
+      ${ isOwner ? `
+        <div class="fc-subsection-title">Invite Someone</div>
+        <div class="fc-field"><label>Email</label><input type="email" id="team-invite-email" placeholder="bandmate@email.com"/></div>
+        <button class="fc-btn small" id="team-invite-send">Send Invite</button>
+
+        ${ invites.length ? `
+          <div class="fc-subsection-title">Pending Invites</div>
+          ${invites.map(inv=>`
+            <div class="fc-checklist-row">
+              <span class="fc-checklist-item">${escapeHtml(inv.email)}</span>
+              <button class="fc-icon-btn danger team-cancel-invite" data-id="${inv.id}" title="Cancel invite">✕</button>
+            </div>
+          `).join('')}
+        ` : '' }
+
+        <div class="fc-subsection-title">Restrict Sections (owner-only when checked)</div>
+        <div class="fc-gear-grid">
+          ${Object.entries(SECTION_LABELS).map(([key,label])=>`
+            <label class="fc-gear-check">
+              <input type="checkbox" class="team-section-toggle" data-section="${key}" ${restricted.has(key)?'checked':''}/>
+              ${escapeHtml(label)}
+            </label>
+          `).join('')}
+        </div>
+      ` : `
+        ${ restricted.size ? `<div class="fc-note">Restricted to the owner: ${[...restricted].map(s=>SECTION_LABELS[s]).join(', ')}</div>` : '' }
+      `}
+
+      <div class="fc-modal-actions">
+        <button class="fc-btn ghost" id="team-close">Close</button>
+      </div>
+    `;
+
+    body.querySelector('#team-close').addEventListener('click', ()=>modal.remove());
+
+    if(isOwner){
+      body.querySelector('#team-invite-send').addEventListener('click', async ()=>{
+        const emailInput = body.querySelector('#team-invite-email');
+        const email = emailInput.value.trim();
+        if(!email) return;
+        const { error } = await sb.from('band_invites').insert({ band_id:currentBandId, email, invited_by:user.id });
+        if(error){ alert('Failed to invite: '+error.message); return; }
+        emailInput.value = '';
+        await render();
+      });
+      body.querySelectorAll('.team-cancel-invite').forEach(btn=>{
+        btn.addEventListener('click', async ()=>{
+          await sb.from('band_invites').delete().eq('id', btn.dataset.id);
+          await render();
+        });
+      });
+      body.querySelectorAll('.team-section-toggle').forEach(cb=>{
+        cb.addEventListener('change', async ()=>{
+          const section = cb.dataset.section;
+          if(cb.checked){
+            const { error } = await sb.from('band_restricted_sections').insert({ band_id:currentBandId, section });
+            if(error){ alert('Failed to restrict: '+error.message); cb.checked=false; }
+          } else {
+            const { error } = await sb.from('band_restricted_sections').delete().eq('band_id', currentBandId).eq('section', section);
+            if(error){ alert('Failed to update: '+error.message); cb.checked=true; }
+          }
+        });
+      });
+    }
+  }
+
+  await render();
 }
 
 // ============================================================
@@ -2459,7 +2747,7 @@ let currentBandId = null;
 let currentProject = null;
 
 function showScreen(id){
-  ['site-lock','dashboard-screen','stub-screen'].forEach(s=>{
+  ['site-lock','dashboard-screen'].forEach(s=>{
     document.getElementById(s).style.display = (s===id) ? 'flex' : 'none';
   });
   document.body.classList.add('locked'); // hides the main app header/content
@@ -2467,7 +2755,7 @@ function showScreen(id){
 
 function showApp(){
   document.body.classList.remove('locked');
-  ['site-lock','dashboard-screen','stub-screen'].forEach(s=>{
+  ['site-lock','dashboard-screen'].forEach(s=>{
     document.getElementById(s).style.display = 'none';
   });
 }
@@ -2603,29 +2891,71 @@ async function showDashboard(){
   const { data: profile } = await sb.from('profiles').select('username').eq('id', user.id).single();
   document.getElementById('dashboard-username').textContent = profile ? profile.username : user.email;
 
+  await renderPendingInvites(user);
+
   const { data: projects, error } = await sb.from('projects').select('*').eq('owner_id', user.id).order('sort_order', {ascending:true});
   window.__dashboardProjects = (error || !projects) ? [] : projects;
+  await renderDashboardSection();
 
-  renderDashboardSection('band', 'dashboard-band-list');
-  renderDashboardSection('label', 'dashboard-label-list');
-  renderDashboardSection('promoter', 'dashboard-promoter-list');
-
-  document.getElementById('add-band-project-btn').onclick = () => createProject('band');
-  document.getElementById('add-label-project-btn').onclick = () => createProject('label');
-  document.getElementById('add-promoter-project-btn').onclick = () => createProject('promoter');
+  document.getElementById('add-band-project-btn').onclick = () => createProject();
 }
 
-function renderDashboardSection(type, containerId){
-  const items = window.__dashboardProjects.filter(p=>p.project_type===type);
-  const listEl = document.getElementById(containerId);
+async function renderPendingInvites(user){
+  const cardEl = document.getElementById('pending-invites-card');
+  const listEl = document.getElementById('pending-invites-list');
+  const { data: invites } = await sb.from('band_invites').select('*, bands(name)').eq('status', 'pending').ilike('email', user.email);
+  if(!invites || invites.length===0){ cardEl.style.display = 'none'; return; }
+  cardEl.style.display = 'block';
+  listEl.innerHTML = invites.map(inv=>`
+    <div class="fc-dashboard-project-row" data-id="${inv.id}">
+      <div style="flex:1;"><div class="name">${escapeHtml(inv.bands ? inv.bands.name : 'A band')}</div><div class="fc-note" style="margin:0;">invited you to join</div></div>
+      <button class="fc-btn small invite-accept" data-id="${inv.id}">Accept</button>
+      <button class="fc-btn small ghost invite-decline" data-id="${inv.id}">Decline</button>
+    </div>
+  `).join('');
+  listEl.querySelectorAll('.invite-accept').forEach(btn=>{
+    btn.addEventListener('click', async ()=>{
+      const { error } = await sb.rpc('accept_band_invite', { invite_id: btn.dataset.id });
+      if(error){ alert('Failed to accept: '+error.message); return; }
+      await showDashboard();
+    });
+  });
+  listEl.querySelectorAll('.invite-decline').forEach(btn=>{
+    btn.addEventListener('click', async ()=>{
+      await sb.from('band_invites').update({ status:'declined' }).eq('id', btn.dataset.id);
+      await showDashboard();
+    });
+  });
+}
+
+async function renderDashboardSection(){
+  const items = window.__dashboardProjects;
+  const listEl = document.getElementById('dashboard-band-list');
   if(items.length===0){
     listEl.innerHTML = `<p class="fc-empty">None yet — add one above.</p>`;
     return;
   }
-  listEl.innerHTML = items.map(p=>`
+
+  // content overview per band: a quick count across the most-visible tables
+  const overviews = await Promise.all(items.map(async p=>{
+    const { data: bandRow } = await sb.from('bands').select('id').eq('project_id', p.id).limit(1).single();
+    if(!bandRow) return '';
+    const bandId = bandRow.id;
+    const [shows, songs, todosRes] = await Promise.all([
+      sb.from('shows').select('id', {count:'exact', head:true}).eq('band_id', bandId),
+      sb.from('setlist_songs').select('id', {count:'exact', head:true}).eq('band_id', bandId),
+      sb.from('todos').select('id', {count:'exact', head:true}).eq('band_id', bandId),
+    ]);
+    return `${shows.count||0} shows · ${songs.count||0} songs · ${todosRes.count||0} to-dos`;
+  }));
+
+  listEl.innerHTML = items.map((p,i)=>`
     <div class="fc-dashboard-project-row" data-id="${p.id}" draggable="true">
       <span class="fc-row-handle" title="Drag to reorder">⠿</span>
-      <div style="flex:1;"><div class="name">${escapeHtml(p.name)}</div></div>
+      <div style="flex:1;">
+        <div class="name">${escapeHtml(p.name)}</div>
+        <div class="fc-note" style="margin:0;">${escapeHtml(overviews[i]||'')}</div>
+      </div>
       <button class="fc-icon-btn danger project-del" title="Delete" data-id="${p.id}">✕</button>
       <span class="project-enter" data-id="${p.id}">Enter →</span>
     </div>
@@ -2651,7 +2981,7 @@ function renderDashboardSection(type, containerId){
       e.preventDefault();
       row.classList.remove('drag-over');
       if(!draggedProjectId || draggedProjectId === row.dataset.id) return;
-      reorderProjects(type, containerId, draggedProjectId, row.dataset.id);
+      reorderProjects(draggedProjectId, row.dataset.id);
     });
   });
   listEl.querySelectorAll('.project-enter').forEach(el=>{
@@ -2669,60 +2999,49 @@ function renderDashboardSection(type, containerId){
       const { error } = await sb.from('projects').delete().eq('id', id);
       if(error){ alert('Failed to delete: '+error.message); return; }
       window.__dashboardProjects = window.__dashboardProjects.filter(x=>x.id!==id);
-      renderDashboardSection(type, containerId);
+      await renderDashboardSection();
     });
   });
 }
 
-async function reorderProjects(type, containerId, draggedId, targetId){
-  const group = window.__dashboardProjects.filter(p=>p.project_type===type);
+async function reorderProjects(draggedId, targetId){
+  const group = window.__dashboardProjects;
   const fromIdx = group.findIndex(p=>p.id===draggedId);
   const toIdx = group.findIndex(p=>p.id===targetId);
   if(fromIdx===-1 || toIdx===-1) return;
   const [moved] = group.splice(fromIdx, 1);
   group.splice(toIdx, 0, moved);
   group.forEach((p,i)=>{ p.sort_order = i+1; });
-  renderDashboardSection(type, containerId);
+  await renderDashboardSection();
   const results = await Promise.all(group.map(p => sb.from('projects').update({sort_order:p.sort_order}).eq('id', p.id)));
   const failed = results.find(r=>r.error);
   if(failed){ console.error(failed.error); alert('Failed to save new order: '+failed.error.message); await showDashboard(); }
 }
 
-async function createProject(type){
-  const name = prompt(
-    type==='band' ? "Band name:" :
-    type==='label' ? "Label name:" :
-    "Promoter name:"
-  );
+async function createProject(){
+  const name = prompt("Band name:");
   if(!name || !name.trim()) return;
   const { data: { user } } = await sb.auth.getUser();
-  const existingOfType = window.__dashboardProjects.filter(p=>p.project_type===type);
-  const sort_order = existingOfType.length + 1;
-  const { data: project, error } = await sb.from('projects').insert({ owner_id:user.id, name:name.trim(), project_type:type, sort_order }).select().single();
+  const sort_order = window.__dashboardProjects.length + 1;
+  const { data: project, error } = await sb.from('projects').insert({ owner_id:user.id, name:name.trim(), project_type:'band', sort_order }).select().single();
   if(error){ alert('Failed to create: '+error.message); return; }
 
-  if(type === 'band'){
-    const { error: bandErr } = await sb.from('bands').insert({ project_id:project.id, name:project.name });
-    if(bandErr){ alert('Failed to set up band: '+bandErr.message); return; }
-  }
+  const { data: band, error: bandErr } = await sb.from('bands').insert({ project_id:project.id, name:project.name }).select().single();
+  if(bandErr){ alert('Failed to set up band: '+bandErr.message); return; }
+
+  const { error: memberErr } = await sb.from('band_members').insert({ band_id:band.id, user_id:user.id, role:'owner' });
+  if(memberErr){ alert('Failed to set up ownership: '+memberErr.message); return; }
+
   window.__dashboardProjects.push(project);
-  const containerId = type==='band' ? 'dashboard-band-list' : type==='label' ? 'dashboard-label-list' : 'dashboard-promoter-list';
-  renderDashboardSection(type, containerId);
+  await renderDashboardSection();
 }
 
 async function enterProject(project){
   currentProject = project;
-  if(project.project_type === 'label' || project.project_type === 'promoter'){
-    document.getElementById('stub-title').textContent = project.name + ' — ' + (project.project_type==='label' ? 'Label' : 'Promoter');
-    showScreen('stub-screen');
-    return;
-  }
   const { data: bands, error } = await sb.from('bands').select('*').eq('project_id', project.id).limit(1);
   if(error || !bands || bands.length===0){ alert('Could not load this band.'); showScreen('dashboard-screen'); return; }
   enterBand(bands[0]);
 }
-
-document.getElementById('stub-back-btn').addEventListener('click', ()=>{ showScreen('dashboard-screen'); showDashboard(); });
 
 function enterBand(band){
   currentBandId = band.id;

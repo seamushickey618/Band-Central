@@ -255,6 +255,12 @@ table.fc-ledger tr.drag-over td{border-top:2px solid var(--blue);}
 .fc-amt-pos{color:var(--green); font-weight:600;}
 .fc-amt-neg{color:var(--red); font-weight:600;}
 .fc-tag{display:inline-block; font-size:10.5px; padding:2px 7px; border-radius:10px; background:var(--paper); border:1px solid var(--line); color:var(--ink-soft);}
+.fc-status-tag{
+  display:inline-block; font-family:'IBM Plex Mono',monospace; font-size:10px; text-transform:uppercase;
+  padding:3px 8px; border-radius:10px; letter-spacing:.02em; white-space:nowrap;
+}
+.fc-status-tag.demo{background:rgba(240,189,31,0.18); color:#8a6c0c; border:1px solid var(--yellow);}
+.fc-status-tag.finished{background:rgba(90,140,90,0.15); color:var(--green); border:1px solid var(--green);}
 
 .fc-receipt{
   background:var(--paper); border:1.5px dashed var(--ink); border-radius:4px; padding:18px 22px;
@@ -436,39 +442,18 @@ body.locked .fc-header, body.locked .fc-main, body.locked .fc-status-bar{ displa
     <div class="fc-word" style="margin-bottom:6px;">BAND CENTRAL</div>
     <p class="fc-note" style="margin-top:0; margin-bottom:24px;">Signed in as <span id="dashboard-username"></span> · <a href="#" id="dashboard-logout">Log out</a></p>
 
-    <div class="fc-card" style="margin-bottom:16px;">
+    <div id="pending-invites-card" class="fc-card" style="display:none; margin-bottom:16px; border-color:var(--blue);">
+      <div class="fc-section-title" style="margin-top:0;">Pending Invites</div>
+      <div id="pending-invites-list"></div>
+    </div>
+
+    <div class="fc-card">
       <div class="fc-card-head">
         <div class="fc-section-title" style="margin-top:0;">My Bands</div>
         <button class="fc-btn small" id="add-band-project-btn">+ Add Band</button>
       </div>
       <div id="dashboard-band-list"></div>
     </div>
-
-    <div class="fc-card" style="margin-bottom:16px;">
-      <div class="fc-card-head">
-        <div class="fc-section-title" style="margin-top:0;">My Labels</div>
-        <button class="fc-btn small" id="add-label-project-btn">+ Add Label</button>
-      </div>
-      <div id="dashboard-label-list"></div>
-    </div>
-
-    <div class="fc-card">
-      <div class="fc-card-head">
-        <div class="fc-section-title" style="margin-top:0;">My Promoters</div>
-        <button class="fc-btn small" id="add-promoter-project-btn">+ Add Promoter</button>
-      </div>
-      <div id="dashboard-promoter-list"></div>
-    </div>
-  </div>
-</div>
-
-<!-- ================= "IN DEVELOPMENT" STUB (Label / Promoter) ================= -->
-<div id="stub-screen" class="fc-lock-overlay" style="display:none;">
-  <div style="width:100%; max-width:520px; text-align:center;">
-    <div class="fc-word" style="margin-bottom:16px; justify-content:center;">BAND CENTRAL</div>
-    <h1 style="margin:0 0 10px;" id="stub-title">This project type</h1>
-    <p class="fc-note" style="margin-bottom:20px;">This project type is still in development. Check back soon.</p>
-    <button class="fc-btn" id="stub-back-btn">Back to Dashboard</button>
   </div>
 </div>
 
@@ -479,6 +464,7 @@ body.locked .fc-header, body.locked .fc-main, body.locked .fc-status-bar{ displa
     <button data-tab="songs">Songs</button>
     <button data-tab="documentation">Documentation</button>
     <button data-tab="contacts">Contacts</button>
+    <button id="team-btn">Team</button>
     <button id="back-to-dashboard-btn">Dashboard</button>
     <button id="logout-btn">Log Out</button>
   </div>
@@ -601,30 +587,45 @@ body.locked .fc-header, body.locked .fc-main, body.locked .fc-status-bar{ displa
 
   <!-- ================= SONGS ================= -->
   <div class="fc-tab" id="tab-songs">
-    <div class="fc-section-title" style="margin-top:0;">
-      Songs
-      <button class="fc-btn small" id="add-setlist-btn" style="margin-left:auto;">+ Add song</button>
-    </div>
-    <div style="overflow-x:auto;">
-      <table class="fc-ledger" id="setlist-table">
-        <thead><tr>
-          <th></th><th>Name</th><th>Musician 1 Tuning</th><th>Musician 2 Tuning</th><th>Musician 3 Tuning</th><th>Musician 4 Tuning</th><th>Key</th><th>BPM</th><th>Link to Track</th><th>Audio</th><th>Tabs/Structure/Lyrics</th><th></th>
-        </tr></thead>
-        <tbody></tbody>
-      </table>
+    <div class="fc-section-title" style="margin-top:0;">Songs</div>
+
+    <div class="fc-sheet-menu" id="setlist-menu"></div>
+
+    <!-- Master catalog view -->
+    <div id="songs-catalog-view">
+      <div class="fc-section-title">
+        All Songs
+        <button class="fc-btn small" id="add-setlist-btn" style="margin-left:auto;">+ Add song</button>
+      </div>
+      <div style="overflow-x:auto;">
+        <table class="fc-ledger" id="setlist-table">
+          <thead><tr>
+            <th></th><th>Name</th><th>Status</th><th>Musician 1 Tuning</th><th>Musician 2 Tuning</th><th>Musician 3 Tuning</th><th>Musician 4 Tuning</th><th>Key</th><th>BPM</th><th>Link to Track</th><th>ISRC</th><th>UPC</th><th>Release Date</th><th>Audio</th><th>Tabs/Structure/Lyrics</th><th></th>
+          </tr></thead>
+          <tbody></tbody>
+        </table>
+      </div>
     </div>
 
-    <div class="fc-section-title">
-      Demos in Progress
-      <button class="fc-btn small" id="add-demo-btn" style="margin-left:auto;">+ Add demo</button>
-    </div>
-    <div style="overflow-x:auto;">
-      <table class="fc-ledger" id="demos-table">
-        <thead><tr>
-          <th></th><th>Name</th><th>Musician 1 Tuning</th><th>Musician 2 Tuning</th><th>Musician 3 Tuning</th><th>Musician 4 Tuning</th><th>Key</th><th>BPM</th><th>Link to Track</th><th>Audio</th><th>Tabs/Structure/Lyrics</th><th></th>
-        </tr></thead>
-        <tbody></tbody>
-      </table>
+    <!-- A specific setlist view -->
+    <div id="songs-setlist-view" style="display:none;">
+      <div class="fc-section-title" style="margin-top:0;">
+        <span id="setlist-name-display"></span>
+        <div class="fc-row-actions" style="gap:6px; margin-left:auto;">
+          <button class="fc-btn small ghost" id="rename-setlist-btn">Rename</button>
+          <button class="fc-btn small ghost" id="delete-setlist-btn" style="color:var(--red); border-color:var(--red);">Delete setlist</button>
+        </div>
+      </div>
+      <div class="fc-field" style="max-width:340px;">
+        <label>Add a song to this setlist</label>
+        <select id="setlist-add-song-select"><option value="">— choose a song —</option></select>
+      </div>
+      <div style="overflow-x:auto; margin-top:14px;">
+        <table class="fc-ledger" id="setlist-items-table">
+          <thead><tr><th></th><th>Name</th><th>Key</th><th>BPM</th><th>Link to Track</th><th></th></tr></thead>
+          <tbody></tbody>
+        </table>
+      </div>
     </div>
   </div>
 

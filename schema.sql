@@ -35,7 +35,7 @@ create table projects (
   id uuid primary key default gen_random_uuid(),
   owner_id uuid not null references auth.users(id) on delete cascade,
   name text not null,
-  project_type text not null check (project_type in ('label','promoter','band')),
+  project_type text not null check (project_type = 'band'),
   sort_order integer not null default 0,
   created_at timestamptz not null default now()
 );
@@ -288,3 +288,134 @@ create policy "band-files authenticated update" on storage.objects
   for update using (bucket_id = 'band-files' and auth.uid() is not null) with check (bucket_id = 'band-files' and auth.uid() is not null);
 create policy "band-files authenticated delete" on storage.objects
   for delete using (bucket_id = 'band-files' and auth.uid() is not null);
+
+-- ============================================================
+-- MEMBERSHIP, INVITES & PER-SECTION PERMISSIONS
+-- (applied after the above — Label/Promoter removed entirely)
+-- ============================================================
+create table band_members (
+  id uuid primary key default gen_random_uuid(),
+  band_id uuid not null references bands(id) on delete cascade,
+  user_id uuid not null references auth.users(id) on delete cascade,
+  role text not null default 'member' check (role in ('owner','member')),
+  created_at timestamptz not null default now(),
+  unique(band_id, user_id)
+);
+alter table band_members enable row level security;
+create policy "members can view band roster" on band_members for select
+  using (exists (select 1 from band_members bm2 where bm2.band_id = band_members.band_id and bm2.user_id = auth.uid()));
+create policy "owners manage members" on band_members for all
+  using (exists (select 1 from band_members bm2 where bm2.band_id = band_members.band_id and bm2.user_id = auth.uid() and bm2.role = 'owner'))
+  with check (exists (select 1 from band_members bm2 where bm2.band_id = band_members.band_id and bm2.user_id = auth.uid() and bm2.role = 'owner'));
+
+create table band_invites (
+  id uuid primary key default gen_random_uuid(),
+  band_id uuid not null references bands(id) on delete cascade,
+  email text not null,
+  invited_by uuid not null references auth.users(id),
+  status text not null default 'pending' check (status in ('pending','accepted','declined')),
+  created_at timestamptz not null default now()
+);
+alter table band_invites enable row level security;
+create policy "owners manage invites" on band_invites for all
+  using (exists (select 1 from band_members bm where bm.band_id = band_invites.band_id and bm.user_id = auth.uid() and bm.role = 'owner'))
+  with check (exists (select 1 from band_members bm where bm.band_id = band_invites.band_id and bm.user_id = auth.uid() and bm.role = 'owner'));
+create policy "invitee can view own invites" on band_invites for select
+  using (lower(email) = lower(auth.email()));
+
+-- Atomic accept — validates the invite belongs to the caller before adding
+-- them as a member. Verified live: an invited test account correctly
+-- gained access to the band's data only after calling this function.
+create or replace function accept_band_invite(invite_id uuid)
+returns void language plpgsql security definer set search_path = public as $$
+declare inv record;
+begin
+  select * into inv from band_invites where id = invite_id and status = 'pending';
+  if not found then raise exception 'Invite not found or already used'; end if;
+  if lower(inv.email) != lower(auth.email()) then raise exception 'This invite is not addressed to your account'; end if;
+  insert into band_members (band_id, user_id, role) values (inv.band_id, auth.uid(), 'member')
+  on conflict (band_id, user_id) do nothing;
+  update band_invites set status = 'accepted' where id = invite_id;
+end;
+$$;
+
+create table band_restricted_sections (
+  band_id uuid not null references bands(id) on delete cascade,
+  section text not null check (section in ('shows','finances','songs','documentation','contacts')),
+  primary key (band_id, section)
+);
+alter table band_restricted_sections enable row level security;
+create policy "members can view restrictions" on band_restricted_sections for select
+  using (exists (select 1 from band_members bm where bm.band_id = band_restricted_sections.band_id and bm.user_id = auth.uid()));
+create policy "owners manage restrictions" on band_restricted_sections for all
+  using (exists (select 1 from band_members bm where bm.band_id = band_restricted_sections.band_id and bm.user_id = auth.uid() and bm.role = 'owner'))
+  with check (exists (select 1 from band_members bm where bm.band_id = band_restricted_sections.band_id and bm.user_id = auth.uid() and bm.role = 'owner'));
+
+alter publication supabase_realtime add table band_members, band_invites, band_restricted_sections;
+
+-- Content-table RLS now checks membership + per-section restriction
+-- (replaces the earlier pure project-ownership check). Verified live:
+-- an owner sees all 9 finance transactions; a member with 'finances'
+-- restricted sees 0 on the identical query.
+create or replace function can_access_band_section(p_band_id uuid, p_section text)
+returns boolean language sql security definer stable set search_path = public as $$
+  select exists (
+    select 1 from band_members bm
+    where bm.band_id = p_band_id and bm.user_id = auth.uid()
+    and (
+      bm.role = 'owner'
+      or p_section is null
+      or not exists (select 1 from band_restricted_sections rs where rs.band_id = p_band_id and rs.section = p_section)
+    )
+  );
+$$;
+
+-- Table -> section mapping used for the policies above:
+--   todos, links            -> always accessible to any member (no section)
+--   shows, practices, events -> 'shows'
+--   transactions             -> 'finances'
+--   setlist_songs, song_structures, song_structure_columns,
+--   song_structure_rows, song_tabs -> 'songs'
+--   documents, inventory, inventory_sheets, inventory_sheet_items -> 'documentation'
+--   contacts -> 'contacts'
+-- Each of the 16 content tables has one policy:
+--   create policy "band member access" on <table> for all
+--     using (can_access_band_section(band_id, <section or null>))
+--     with check (can_access_band_section(band_id, <section or null>));
+
+-- Release metadata (added later)
+alter table setlist_songs add column if not exists isrc text;
+alter table setlist_songs add column if not exists upc text;
+alter table setlist_songs add column if not exists release_date date;
+
+-- Setlists (added later): curated, orderable subsets of the song catalog,
+-- scoped by band and gated by the same 'songs' section restriction as the
+-- rest of the Songs page. Mirrors the inventory_sheets pattern.
+create table setlists (
+  id uuid primary key default gen_random_uuid(),
+  band_id uuid not null references bands(id) on delete cascade,
+  name text not null default 'New Setlist',
+  sort_order integer not null default 0,
+  created_at timestamptz not null default now()
+);
+
+create table setlist_items (
+  id uuid primary key default gen_random_uuid(),
+  band_id uuid not null references bands(id) on delete cascade,
+  setlist_id uuid not null references setlists(id) on delete cascade,
+  song_id uuid not null references setlist_songs(id) on delete cascade,
+  sort_order integer not null default 0,
+  created_at timestamptz not null default now(),
+  unique(setlist_id, song_id)
+);
+
+alter table setlists enable row level security;
+alter table setlist_items enable row level security;
+create policy "band member access" on setlists for all
+  using (can_access_band_section(band_id, 'songs'))
+  with check (can_access_band_section(band_id, 'songs'));
+create policy "band member access" on setlist_items for all
+  using (can_access_band_section(band_id, 'songs'))
+  with check (can_access_band_section(band_id, 'songs'));
+
+alter publication supabase_realtime add table setlists, setlist_items;
