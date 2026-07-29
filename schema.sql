@@ -419,3 +419,14 @@ create policy "band member access" on setlist_items for all
   with check (can_access_band_section(band_id, 'songs'));
 
 alter publication supabase_realtime add table setlists, setlist_items;
+
+-- Fleeting Colours hub parity: richer song workflow shared by every band template.
+alter table setlist_songs add column if not exists status text not null default 'demo';
+alter table setlist_songs drop constraint if exists setlist_songs_status_check;
+alter table setlist_songs add constraint setlist_songs_status_check check (status in ('demo','finished','interlude'));
+alter table setlist_songs add column if not exists audio_duration_seconds numeric;
+
+-- Backfill the richer status from the legacy demo flag without changing finished songs.
+update setlist_songs
+set status = case when is_demo then 'demo' else 'finished' end
+where status is null or status = 'demo';

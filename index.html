@@ -261,6 +261,7 @@ table.fc-ledger tr.drag-over td{border-top:2px solid var(--blue);}
 }
 .fc-status-tag.demo{background:rgba(240,189,31,0.18); color:#8a6c0c; border:1px solid var(--yellow);}
 .fc-status-tag.finished{background:rgba(90,140,90,0.15); color:var(--green); border:1px solid var(--green);}
+.fc-status-tag.interlude{background:rgba(107,92,165,0.15); color:var(--violet); border:1px solid var(--violet);}
 
 .fc-receipt{
   background:var(--paper); border:1.5px dashed var(--ink); border-radius:4px; padding:18px 22px;
@@ -307,7 +308,12 @@ table.fc-ledger tr.drag-over td{border-top:2px solid var(--blue);}
 }
 .fc-structure-tab-block{
   background:var(--paper); border:1px solid var(--line); border-radius:5px; padding:10px 12px; margin-bottom:10px;
+  transition:opacity .12s ease, border-color .12s ease, transform .12s ease;
 }
+.fc-structure-tab-block.dragging{opacity:.4;}
+.fc-structure-tab-block.drag-over{border-top:3px solid var(--blue); transform:translateY(1px);}
+.fc-tab-handle{cursor:grab; color:var(--ink-soft); font-size:14px; line-height:1; flex-shrink:0; user-select:none;}
+.fc-tab-handle:active{cursor:grabbing;}
 .fc-structure-tab-head{display:flex; align-items:center; gap:8px; margin-bottom:6px;}
 .fc-structure-tab-name{font-family:'IBM Plex Mono',monospace; font-size:12.5px; font-weight:600; flex:1;}
 .fc-col-head{display:flex; align-items:center; justify-content:space-between; gap:6px;}
@@ -597,6 +603,7 @@ body.locked .fc-header, body.locked .fc-main, body.locked .fc-status-bar{ displa
         All Songs
         <button class="fc-btn small" id="add-setlist-btn" style="margin-left:auto;">+ Add song</button>
       </div>
+      <div class="fc-note" id="catalog-total-time" style="margin-top:0; margin-bottom:12px;"></div>
       <div style="overflow-x:auto;">
         <table class="fc-ledger" id="setlist-table">
           <thead><tr>
@@ -616,13 +623,14 @@ body.locked .fc-header, body.locked .fc-main, body.locked .fc-status-bar{ displa
           <button class="fc-btn small ghost" id="delete-setlist-btn" style="color:var(--red); border-color:var(--red);">Delete setlist</button>
         </div>
       </div>
+      <div class="fc-note" id="setlist-total-time" style="margin-top:0;"></div>
       <div class="fc-field" style="max-width:340px;">
         <label>Add a song to this setlist</label>
         <select id="setlist-add-song-select"><option value="">— choose a song —</option></select>
       </div>
       <div style="overflow-x:auto; margin-top:14px;">
         <table class="fc-ledger" id="setlist-items-table">
-          <thead><tr><th></th><th>Name</th><th>Key</th><th>BPM</th><th>Link to Track</th><th></th></tr></thead>
+          <thead><tr><th></th><th>Name</th><th>Musician 1 Tuning</th><th>Musician 2 Tuning</th><th>Musician 3 Tuning</th><th>Musician 4 Tuning</th><th>Key</th><th>BPM</th><th>Link to Track</th><th></th></tr></thead>
           <tbody></tbody>
         </table>
       </div>

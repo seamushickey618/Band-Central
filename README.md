@@ -57,6 +57,12 @@ database's Row Level Security policies, not by hiding the key.
   should move to a real provider (e.g. Resend, Postmark) before real users
   rely on it.
 
+## Fleeting Colours hub parity
+
+The band-page template now includes the complete Fleeting Colours workflow for every band: enriched song statuses (demo, finished, interlude), audio uploads and timestamp markers, automatic catalog/setlist duration totals, release metadata, dynamic structure columns, reorderable tabs, curated reorderable setlists, events/practices with gear, documents, inventory plans, contacts, finances, links, and to-dos. All reads, writes, storage records, and realtime updates remain scoped to the active `band_id`.
+
+To update an existing database, run the final migration statements in `schema.sql` for `status` and `audio_duration_seconds`. The supplied Fleeting Colours files point at its live Supabase project but do not contain a row-data export; migrate those live rows separately into the target Fleeting Colours band while assigning its Band Central `band_id`.
+
 ## Making changes later
 
 No build step — edit `index.html` / `app.js` directly and push; Vercel picks

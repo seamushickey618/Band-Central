@@ -3,7 +3,7 @@
 // governed by the Row Level Security policies on the database, not by
 // keeping this key secret.
 const SUPABASE_URL = 'https://mvfrulwessdepnpcnglp.supabase.co';
-const SUPABASE_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Im12ZnJ1bHdlc3NkZXBucGNuZ2xwIiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODUxNzQ4MjMsImV4cCI6MjEwMDc1MDgyM30.gHIzOcYfps2r9_pJvPtBJ2g8vdss3g79Q8M5OGN3PUw';
+const SUPABASE_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Im1wcnB2anhtc3Bmampvd3pjZXhhIiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODUwNzQyODEsImV4cCI6MjEwMDY1MDI4MX0.6soi_OxhwMv87Mg6eSacT6HWYIlMjNN_NOlEotrcBQI';
 const sb = supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
 
 let state = { todos: [], shows: [], transactions: [], links: [], setlist: [], setlists: [], setlistItems: [], structures: [], structureColumns: [], structureRows: [], tabs: [], practices: [], events: [], documents: [], inventory: [], contacts: [], inventorySheets: [], inventorySheetItems: [] };
@@ -114,10 +114,10 @@ function todoFromRow(r){
 }
 function setlistFromRow(r){
   return { id:r.id, name:r.name, musician1:r.musician1_tuning, musician2:r.musician2_tuning, musician3:r.musician3_tuning,
-           musician4:r.musician4_tuning, key:r.song_key, bpm:r.bpm, isDemo:!!r.is_demo, demoLink:r.demo_link,
+           musician4:r.musician4_tuning, key:r.song_key, bpm:r.bpm, status:r.status||'demo', demoLink:r.demo_link,
            structureId:r.structure_id, audioPath:r.audio_path, audioMime:r.audio_mime,
            audioMarkers: Array.isArray(r.audio_markers) ? r.audio_markers : [], sortOrder:r.sort_order,
-           isrc:r.isrc, upc:r.upc, releaseDate:r.release_date };
+           isrc:r.isrc, upc:r.upc, releaseDate:r.release_date, audioDurationSeconds:r.audio_duration_seconds };
 }
 function setlistDefFromRow(r){
   return { id:r.id, name:r.name, sortOrder:r.sort_order };
@@ -485,7 +485,7 @@ function openLinkModal(existing){
       const prev = {...existing};
       existing.label=label; existing.url=url; existing.group=group;
       renderLinks(); modal.remove();
-      const {error} = await sb.from('links').update({label, url, group_name:group}).eq('id', existing.id);
+      const {error} = await sb.from('links').update({label, url, group_name:group, band_id:currentBandId}).eq('id', existing.id);
       if(error){ console.error(error); Object.assign(existing, prev); renderLinks(); setStatus('Failed to save: '+error.message, true); }
     } else {
       modal.remove();
@@ -856,13 +856,59 @@ function fmtMMSS(totalSeconds){
   const m = Math.floor(sec/60), s = sec%60;
   return m+':'+String(s).padStart(2,'0');
 }
+function fmtDuration(totalSeconds){
+  const sec = Math.max(0, Math.round(Number(totalSeconds)||0));
+  const h = Math.floor(sec/3600), m = Math.floor((sec%3600)/60), s = sec%60;
+  return h>0 ? `${h}:${String(m).padStart(2,'0')}:${String(s).padStart(2,'0')}` : `${m}:${String(s).padStart(2,'0')}`;
+}
+
+// Reads a local audio File's duration before it's even uploaded, so newly
+// added tracks contribute to "Total time" immediately.
+function probeFileDuration(file){
+  return new Promise(resolve=>{
+    const url = URL.createObjectURL(file);
+    const probe = new Audio();
+    const done = (val)=>{ URL.revokeObjectURL(url); resolve(val); };
+    probe.addEventListener('loadedmetadata', ()=> done(isFinite(probe.duration)?probe.duration:null));
+    probe.addEventListener('error', ()=> done(null));
+    probe.src = url;
+  });
+}
+
+// Self-healing backfill: songs whose audio was uploaded before duration
+// tracking existed have no stored value yet. Probe once, quietly, and
+// persist it so future loads don't need to re-probe.
+let songsBeingProbed = new Set();
+function probeSongDuration(song, onResolved){
+  if(song.audioDurationSeconds != null || !song.audioPath || songsBeingProbed.has(song.id)) return;
+  songsBeingProbed.add(song.id);
+  const probe = new Audio();
+  probe.preload = 'metadata';
+  probe.src = songAudioUrl(song);
+  probe.addEventListener('loadedmetadata', async ()=>{
+    songsBeingProbed.delete(song.id);
+    if(isFinite(probe.duration) && probe.duration>0){
+      song.audioDurationSeconds = probe.duration;
+      onResolved();
+      const {error} = await sb.from('setlist_songs').update({audio_duration_seconds:probe.duration}).eq('id', song.id);
+      if(error) console.error('Failed to save probed duration:', error);
+    }
+  });
+  probe.addEventListener('error', ()=>{ songsBeingProbed.delete(song.id); });
+}
+
+function totalDurationOf(songs){
+  const total = songs.reduce((sum,s)=> sum + (s.audioDurationSeconds||0), 0);
+  const pending = songs.filter(s=>s.audioPath && s.audioDurationSeconds==null).length;
+  return { total, pending };
+}
 
 function setlistRowHtml(s){
   return `
     <tr data-id="${s.id}" draggable="true">
       <td><span class="fc-row-handle" title="Drag to reorder">⠿</span></td>
       <td>${escapeHtml(s.name)}</td>
-      <td><span class="fc-status-tag ${s.isDemo?'demo':'finished'}">${s.isDemo?'Demo':'Finished'}</span></td>
+      <td><span class="fc-status-tag ${s.status}">${s.status==='interlude'?'Interlude':s.status==='finished'?'Finished':'Demo'}</span></td>
       <td>${escapeHtml(s.musician1||'—')}</td>
       <td>${escapeHtml(s.musician2||'—')}</td>
       <td>${escapeHtml(s.musician3||'—')}</td>
@@ -927,12 +973,24 @@ function renderSetlistMenu(){
   if(newBtn) newBtn.addEventListener('click', createSetlist);
 }
 
+function renderCatalogTotalTime(){
+  const el = document.getElementById('catalog-total-time');
+  if(!el) return;
+  const withAudio = state.setlist.filter(s=>s.audioPath);
+  if(withAudio.length===0){ el.textContent = ''; return; }
+  const { total, pending } = totalDurationOf(withAudio);
+  el.textContent = `Total time (all songs with audio): ${fmtDuration(total)}${pending ? ' (still calculating…)' : ''}`;
+}
+
 function renderSongsCatalog(){
   const songs = [...state.setlist].sort((a,b)=>(a.sortOrder||0)-(b.sortOrder||0));
   const body = document.querySelector('#setlist-table tbody');
   body.innerHTML = songs.length
     ? songs.map(s=>setlistRowHtml(s)).join('')
     : `<tr><td colspan="16" class="fc-empty">No songs yet.</td></tr>`;
+
+  renderCatalogTotalTime();
+  songs.forEach(s => probeSongDuration(s, renderCatalogTotalTime));
 
   body.querySelectorAll('tr[data-id]').forEach(row=>{
     row.addEventListener('dragstart', e=>{
@@ -1064,11 +1122,24 @@ async function reorderSetlistItems(setlistId, draggedItemId, targetItemId){
   if(failed){ console.error(failed.error); setStatus('Failed to save order: '+failed.error.message, true); await loadAll(); }
 }
 
+function renderSetlistTotalTime(songs){
+  const el = document.getElementById('setlist-total-time');
+  if(!el) return;
+  const withAudio = songs.filter(s=>s.audioPath);
+  if(withAudio.length===0){ el.textContent = ''; return; }
+  const { total, pending } = totalDurationOf(withAudio);
+  el.textContent = `Total time: ${fmtDuration(total)}${pending ? ' (still calculating…)' : ''}`;
+}
+
 function renderSetlistItemsView(setlistId){
   const sl = state.setlists.find(x=>x.id===setlistId);
   document.getElementById('setlist-name-display').textContent = sl.name;
 
   const items = state.setlistItems.filter(it=>it.setlistId===setlistId).sort((a,b)=>(a.sortOrder||0)-(b.sortOrder||0));
+  const itemSongs = items.map(it=>state.setlist.find(s=>s.id===it.songId)).filter(Boolean);
+  renderSetlistTotalTime(itemSongs);
+  itemSongs.forEach(s => probeSongDuration(s, ()=>renderSetlistTotalTime(itemSongs)));
+
   const body = document.querySelector('#setlist-items-table tbody');
   body.innerHTML = items.length ? items.map(it=>{
     const song = state.setlist.find(s=>s.id===it.songId);
@@ -1077,13 +1148,17 @@ function renderSetlistItemsView(setlistId){
       <tr data-itemid="${it.id}" draggable="true">
         <td><span class="fc-row-handle" title="Drag to reorder">⠿</span></td>
         <td>${escapeHtml(song.name)}</td>
+        <td>${escapeHtml(song.seamus||'—')}</td>
+        <td>${escapeHtml(song.fiona||'—')}</td>
+        <td>${escapeHtml(song.pablo||'—')}</td>
+        <td>${escapeHtml(song.tom||'—')}</td>
         <td>${escapeHtml(song.key||'—')}</td>
         <td>${song.bpm!=null?escapeHtml(song.bpm):'—'}</td>
         <td>${song.demoLink ? `<a class="fc-link-name" href="${escapeHtml(song.demoLink)}" target="_blank" rel="noopener">listen ↗</a>` : '—'}</td>
         <td><button class="fc-icon-btn danger setlist-item-remove" title="Remove from setlist">✕</button></td>
       </tr>
     `;
-  }).join('') : `<tr><td colspan="6" class="fc-empty">No songs in this setlist yet — add one above.</td></tr>`;
+  }).join('') : `<tr><td colspan="10" class="fc-empty">No songs in this setlist yet — add one above.</td></tr>`;
 
   const usedIds = new Set(items.map(it=>it.songId));
   const selectEl = document.getElementById('setlist-add-song-select');
@@ -1161,14 +1236,18 @@ function openSetlistModal(existing){
   const modal = openModal(`
     <h3>${isEdit ? 'Edit song' : 'Add a song'}</h3>
     <div class="fc-field"><label>Name</label><input id="sl-name" placeholder="Song title" value="${isEdit?escapeHtml(existing.name):''}"/></div>
-    <label style="display:flex; align-items:center; gap:6px; text-transform:none; font-family:inherit; font-size:13px; margin-bottom:14px;">
-      <input type="checkbox" id="sl-is-demo" style="width:auto;" ${!isEdit || existing.isDemo ? 'checked' : ''}/> This is a demo (uncheck once finished/released)
-    </label>
+    <div class="fc-field"><label>Status</label>
+      <select id="sl-status">
+        <option value="demo" ${isEdit && existing.status==='demo' || !isEdit ? 'selected':''}>Demo</option>
+        <option value="finished" ${isEdit && existing.status==='finished' ? 'selected':''}>Finished</option>
+        <option value="interlude" ${isEdit && existing.status==='interlude' ? 'selected':''}>Interlude (live transition track)</option>
+      </select>
+    </div>
     <div class="fc-form-grid">
-      <div class="fc-field"><label>Musician 1 Tuning</label><input id="sl-musician1" value="${isEdit?escapeHtml(existing.musician1||''):''}"/></div>
-      <div class="fc-field"><label>Musician 2 Tuning</label><input id="sl-musician2" value="${isEdit?escapeHtml(existing.musician2||''):''}"/></div>
-      <div class="fc-field"><label>Musician 3 Tuning</label><input id="sl-musician3" value="${isEdit?escapeHtml(existing.musician3||''):''}"/></div>
-      <div class="fc-field"><label>Musician 4 Tuning</label><input id="sl-musician4" value="${isEdit?escapeHtml(existing.musician4||''):''}"/></div>
+      <div class="fc-field"><label>Musician 1 Tuning</label><input id="sl-seamus" value="${isEdit?escapeHtml(existing.musician1||''):''}"/></div>
+      <div class="fc-field"><label>Musician 2 Tuning</label><input id="sl-fiona" value="${isEdit?escapeHtml(existing.musician2||''):''}"/></div>
+      <div class="fc-field"><label>Musician 3 Tuning</label><input id="sl-pablo" value="${isEdit?escapeHtml(existing.musician3||''):''}"/></div>
+      <div class="fc-field"><label>Musician 4 Tuning</label><input id="sl-tom" value="${isEdit?escapeHtml(existing.musician4||''):''}"/></div>
       <div class="fc-field"><label>Key</label><input id="sl-key" value="${isEdit?escapeHtml(existing.key||''):''}"/></div>
       <div class="fc-field"><label>BPM</label><input type="number" step="1" id="sl-bpm" value="${isEdit&&existing.bpm!=null?existing.bpm:''}"/></div>
     </div>
@@ -1232,7 +1311,7 @@ function openSetlistModal(existing){
     const audioFile = modal.querySelector('#sl-audio').files[0];
     const removeAudioEl = modal.querySelector('#sl-audio-remove');
     const removeAudio = removeAudioEl ? removeAudioEl.checked : false;
-    const isDemo = modal.querySelector('#sl-is-demo').checked;
+    const status = modal.querySelector('#sl-status').value;
 
     const markers = [];
     modal.querySelectorAll('#sl-markers .fc-marker-row').forEach(row=>{
@@ -1244,13 +1323,14 @@ function openSetlistModal(existing){
     setStatus('saving…');
     const payload = {
       name,
-      musician1_tuning: modal.querySelector('#sl-musician1').value.trim() || null,
-      musician2_tuning: modal.querySelector('#sl-musician2').value.trim() || null,
-      musician3_tuning: modal.querySelector('#sl-musician3').value.trim() || null,
-      musician4_tuning: modal.querySelector('#sl-musician4').value.trim() || null,
+      musician1_tuning: modal.querySelector('#sl-seamus').value.trim() || null,
+      musician2_tuning: modal.querySelector('#sl-fiona').value.trim() || null,
+      musician3_tuning: modal.querySelector('#sl-pablo').value.trim() || null,
+      musician4_tuning: modal.querySelector('#sl-tom').value.trim() || null,
       song_key: modal.querySelector('#sl-key').value.trim() || null,
       bpm: bpmRaw ? Number(bpmRaw) : null,
-      is_demo: isDemo,
+      is_demo: status==='demo',
+      status: status,
       demo_link: demoLinkEl ? (demoLinkEl.value.trim() || null) : (isEdit ? existing.demoLink : null),
       isrc: modal.querySelector('#sl-isrc').value.trim() || null,
       upc: modal.querySelector('#sl-upc').value.trim() || null,
@@ -1265,11 +1345,13 @@ function openSetlistModal(existing){
       if(isEdit && existing.audioPath) await sb.storage.from(FILES_BUCKET).remove([existing.audioPath]);
       payload.audio_path = path;
       payload.audio_mime = audioFile.type || null;
+      payload.audio_duration_seconds = await probeFileDuration(audioFile);
     } else if(removeAudio && isEdit && existing.audioPath){
       await sb.storage.from(FILES_BUCKET).remove([existing.audioPath]);
       payload.audio_path = null;
       payload.audio_mime = null;
       payload.audio_markers = [];
+      payload.audio_duration_seconds = null;
     } else if(isEdit){
       payload.audio_path = existing.audioPath;
       payload.audio_mime = existing.audioMime;
@@ -1281,9 +1363,10 @@ function openSetlistModal(existing){
         id: existing.id, sort_order: existing.sortOrder,
         name: payload.name, musician1_tuning: payload.musician1_tuning, musician2_tuning: payload.musician2_tuning,
         musician3_tuning: payload.musician3_tuning, musician4_tuning: payload.musician4_tuning, song_key: payload.song_key,
-        bpm: payload.bpm, is_demo: payload.is_demo, demo_link: payload.demo_link,
+        bpm: payload.bpm, is_demo: payload.is_demo, status: payload.status, demo_link: payload.demo_link,
         structure_id: existing.structureId, audio_path: payload.audio_path, audio_mime: payload.audio_mime,
-        audio_markers: payload.audio_markers, isrc: payload.isrc, upc: payload.upc, release_date: payload.release_date
+        audio_markers: payload.audio_markers, isrc: payload.isrc, upc: payload.upc, release_date: payload.release_date,
+        audio_duration_seconds: payload.audio_duration_seconds !== undefined ? payload.audio_duration_seconds : existing.audioDurationSeconds
       }));
       renderSetlist(); modal.remove();
       const {error} = await sb.from('setlist_songs').update(payload).eq('id', existing.id);
@@ -1313,9 +1396,33 @@ function setupAddSetlist(){
 // ---------- song structure & tabs (per-song modal, reachable from the Songs page) ----------
 
 let activeStructureModalRefresh = null;
+let draggedSongTabId = null;
 
 function refreshStructureViews(){
   if(activeStructureModalRefresh) activeStructureModalRefresh();
+}
+
+async function reorderSongTabs(songId, draggedId, targetId){
+  const group = state.tabs.filter(t=>t.songId===songId).sort((a,b)=>(a.sortOrder||0)-(b.sortOrder||0));
+  const fromIdx = group.findIndex(t=>t.id===draggedId);
+  const toIdx = group.findIndex(t=>t.id===targetId);
+  if(fromIdx===-1 || toIdx===-1) return;
+  const previousOrder = group.map(t=>({id:t.id, sortOrder:t.sortOrder}));
+  const [moved] = group.splice(fromIdx, 1);
+  group.splice(toIdx, 0, moved);
+  group.forEach((t,i)=>{ t.sortOrder = i+1; });
+  refreshStructureViews();
+  const results = await Promise.all(group.map(t => sb.from('song_tabs').update({sort_order:t.sortOrder}).eq('id', t.id)));
+  const failed = results.find(r=>r.error);
+  if(failed){
+    console.error(failed.error);
+    previousOrder.forEach(prev=>{
+      const tab = state.tabs.find(t=>t.id===prev.id);
+      if(tab) tab.sortOrder = prev.sortOrder;
+    });
+    refreshStructureViews();
+    setStatus('Failed to save tab order: '+failed.error.message, true);
+  }
 }
 
 async function addStructureColumn(songId){
@@ -1393,8 +1500,9 @@ function structureEditorBodyHtml(structure){
 
     <div class="fc-subsection-title">Tabs<button class="fc-btn small tab-add" style="margin-left:auto;">+ Add tab</button></div>
     ${ tabs.length ? tabs.map(t=>`
-      <div class="fc-structure-tab-block" data-tabid="${t.id}">
+      <div class="fc-structure-tab-block" data-tabid="${t.id}" draggable="true">
         <div class="fc-structure-tab-head">
+          <span class="fc-tab-handle" title="Drag to reorder">⠿</span>
           <div class="fc-structure-tab-name">${escapeHtml(t.name)}</div>
           <div class="fc-row-actions">
             <button class="fc-icon-btn edit tab-edit" title="Edit">✎</button>
@@ -1430,6 +1538,30 @@ function openSongTabsModal(setlistSong){
       const {error} = await sb.from('song_structure_rows').delete().eq('id', id);
       if(error){ console.error(error); state.structureRows.push(removed); refreshStructureViews(); setStatus('Failed to delete row: '+error.message, true); }
     }));
+    body.querySelectorAll('.fc-structure-tab-block').forEach(block=>{
+      block.addEventListener('dragstart', e=>{
+        draggedSongTabId = block.dataset.tabid;
+        e.dataTransfer.effectAllowed = 'move';
+        block.classList.add('dragging');
+      });
+      block.addEventListener('dragend', ()=>{
+        draggedSongTabId = null;
+        body.querySelectorAll('.fc-structure-tab-block').forEach(x=>x.classList.remove('dragging','drag-over'));
+      });
+      block.addEventListener('dragover', e=>{
+        e.preventDefault();
+        if(block.dataset.tabid === draggedSongTabId) return;
+        block.classList.add('drag-over');
+      });
+      block.addEventListener('dragleave', ()=>block.classList.remove('drag-over'));
+      block.addEventListener('drop', e=>{
+        e.preventDefault();
+        block.classList.remove('drag-over');
+        const targetId = block.dataset.tabid;
+        if(!draggedSongTabId || draggedSongTabId === targetId) return;
+        reorderSongTabs(structure.id, draggedSongTabId, targetId);
+      });
+    });
     body.querySelectorAll('.tab-add').forEach(btn=>btn.addEventListener('click', ()=>openTabModal(structure.id, null)));
     body.querySelectorAll('.tab-edit').forEach(btn=>btn.addEventListener('click', e=>{
       const id = e.target.closest('.fc-structure-tab-block').dataset.tabid;
@@ -2589,22 +2721,24 @@ function openModal(html){
 // ---------- realtime: pick up changes made by other band members ----------
 function setupRealtime(){
   sb.channel('band-hub-changes')
-    .on('postgres_changes', {event:'*', schema:'public', table:'todos'}, loadAll)
-    .on('postgres_changes', {event:'*', schema:'public', table:'shows'}, loadAll)
-    .on('postgres_changes', {event:'*', schema:'public', table:'transactions'}, loadAll)
-    .on('postgres_changes', {event:'*', schema:'public', table:'links'}, loadAll)
-    .on('postgres_changes', {event:'*', schema:'public', table:'setlist_songs'}, loadAll)
-    .on('postgres_changes', {event:'*', schema:'public', table:'song_structures'}, loadAll)
-    .on('postgres_changes', {event:'*', schema:'public', table:'song_structure_columns'}, loadAll)
-    .on('postgres_changes', {event:'*', schema:'public', table:'song_structure_rows'}, loadAll)
-    .on('postgres_changes', {event:'*', schema:'public', table:'song_tabs'}, loadAll)
-    .on('postgres_changes', {event:'*', schema:'public', table:'practices'}, loadAll)
-    .on('postgres_changes', {event:'*', schema:'public', table:'events'}, loadAll)
-    .on('postgres_changes', {event:'*', schema:'public', table:'documents'}, loadAll)
-    .on('postgres_changes', {event:'*', schema:'public', table:'inventory'}, loadAll)
-    .on('postgres_changes', {event:'*', schema:'public', table:'contacts'}, loadAll)
-    .on('postgres_changes', {event:'*', schema:'public', table:'inventory_sheets'}, loadAll)
-    .on('postgres_changes', {event:'*', schema:'public', table:'inventory_sheet_items'}, loadAll)
+    .on('postgres_changes', {event:'*', schema:'public', table:'todos', filter:`band_id=eq.${currentBandId}`}, loadAll)
+    .on('postgres_changes', {event:'*', schema:'public', table:'shows', filter:`band_id=eq.${currentBandId}`}, loadAll)
+    .on('postgres_changes', {event:'*', schema:'public', table:'transactions', filter:`band_id=eq.${currentBandId}`}, loadAll)
+    .on('postgres_changes', {event:'*', schema:'public', table:'links', filter:`band_id=eq.${currentBandId}`}, loadAll)
+    .on('postgres_changes', {event:'*', schema:'public', table:'setlist_songs', filter:`band_id=eq.${currentBandId}`}, loadAll)
+    .on('postgres_changes', {event:'*', schema:'public', table:'setlists', filter:`band_id=eq.${currentBandId}`}, loadAll)
+    .on('postgres_changes', {event:'*', schema:'public', table:'setlist_items', filter:`band_id=eq.${currentBandId}`}, loadAll)
+    .on('postgres_changes', {event:'*', schema:'public', table:'song_structures', filter:`band_id=eq.${currentBandId}`}, loadAll)
+    .on('postgres_changes', {event:'*', schema:'public', table:'song_structure_columns', filter:`band_id=eq.${currentBandId}`}, loadAll)
+    .on('postgres_changes', {event:'*', schema:'public', table:'song_structure_rows', filter:`band_id=eq.${currentBandId}`}, loadAll)
+    .on('postgres_changes', {event:'*', schema:'public', table:'song_tabs', filter:`band_id=eq.${currentBandId}`}, loadAll)
+    .on('postgres_changes', {event:'*', schema:'public', table:'practices', filter:`band_id=eq.${currentBandId}`}, loadAll)
+    .on('postgres_changes', {event:'*', schema:'public', table:'events', filter:`band_id=eq.${currentBandId}`}, loadAll)
+    .on('postgres_changes', {event:'*', schema:'public', table:'documents', filter:`band_id=eq.${currentBandId}`}, loadAll)
+    .on('postgres_changes', {event:'*', schema:'public', table:'inventory', filter:`band_id=eq.${currentBandId}`}, loadAll)
+    .on('postgres_changes', {event:'*', schema:'public', table:'contacts', filter:`band_id=eq.${currentBandId}`}, loadAll)
+    .on('postgres_changes', {event:'*', schema:'public', table:'inventory_sheets', filter:`band_id=eq.${currentBandId}`}, loadAll)
+    .on('postgres_changes', {event:'*', schema:'public', table:'inventory_sheet_items', filter:`band_id=eq.${currentBandId}`}, loadAll)
     .subscribe();
 }
 
