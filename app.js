@@ -1,9 +1,53 @@
 // ---------- Supabase connection ----------
-// Anon/publishable key is safe to expose in client-side code — access is
-// governed by the Row Level Security policies on the database, not by
-// keeping this key secret.
-const SUPABASE_URL = 'https://mvfrulwessdepnpcnglp.supabase.co';
-const SUPABASE_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Im1wcnB2anhtc3Bmampvd3pjZXhhIiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODUwNzQyODEsImV4cCI6MjEwMDY1MDI4MX0.6soi_OxhwMv87Mg6eSacT6HWYIlMjNN_NOlEotrcBQI';
+// The database host/user/password are NOT valid browser API credentials.
+// Use the project's publishable key (or legacy anon key) from Supabase:
+// Project Settings -> API Keys. The key is stored only in this browser.
+const SUPABASE_PROJECT_REF = 'mvfrulwessdepnpcnglp';
+const SUPABASE_URL = `https://${SUPABASE_PROJECT_REF}.supabase.co`;
+const SUPABASE_KEY_STORAGE = `band-central:${SUPABASE_PROJECT_REF}:publishable-key`;
+
+function legacyJwtProjectRef(key) {
+  try {
+    if (!key || key.split('.').length !== 3) return null;
+    const payload = key.split('.')[1].replace(/-/g, '+').replace(/_/g, '/');
+    return JSON.parse(atob(payload.padEnd(Math.ceil(payload.length / 4) * 4, '='))).ref || null;
+  } catch (_) {
+    return null;
+  }
+}
+
+function getSupabaseKey() {
+  let key = (localStorage.getItem(SUPABASE_KEY_STORAGE) || '').trim();
+  const embeddedWrongKey = localStorage.getItem('band-central:supabase-key');
+  if (embeddedWrongKey) localStorage.removeItem('band-central:supabase-key');
+
+  const legacyRef = legacyJwtProjectRef(key);
+  if (legacyRef && legacyRef !== SUPABASE_PROJECT_REF) {
+    localStorage.removeItem(SUPABASE_KEY_STORAGE);
+    key = '';
+  }
+
+  if (!key) {
+    key = (window.prompt(
+      'Band Central needs the Supabase publishable key for project mvfrulwessdepnpcnglp.\n\n' +
+      'Copy it from Supabase Dashboard -> Project Settings -> API Keys, then paste it here:'
+    ) || '').trim();
+
+    const enteredLegacyRef = legacyJwtProjectRef(key);
+    if (enteredLegacyRef && enteredLegacyRef !== SUPABASE_PROJECT_REF) {
+      window.alert(`That key belongs to ${enteredLegacyRef}, not ${SUPABASE_PROJECT_REF}. Reload and paste the correct key.`);
+      key = '';
+    }
+    if (key) localStorage.setItem(SUPABASE_KEY_STORAGE, key);
+  }
+
+  if (!key) {
+    throw new Error('Missing Supabase publishable key for project mvfrulwessdepnpcnglp. Reload the page and paste the correct key.');
+  }
+  return key;
+}
+
+const SUPABASE_KEY = getSupabaseKey();
 const sb = supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
 
 let state = { todos: [], shows: [], transactions: [], links: [], setlist: [], setlists: [], setlistItems: [], structures: [], structureColumns: [], structureRows: [], tabs: [], practices: [], events: [], documents: [], inventory: [], contacts: [], inventorySheets: [], inventorySheetItems: [] };
