@@ -8,7 +8,8 @@ not the single shared-password internal tool this started as.
 
 - `index.html` — app shell, styles, auth/dashboard screens
 - `app.js` — all the logic: auth, project/band routing, Supabase queries, UI
-- `schema.sql` — the full database schema (already applied to the live project)
+- `schema.sql` — the full database schema and idempotent upgrade statements
+- `migration_audit.sql` — post-migration checks for tables, columns, policies, memberships, row counts, and relational integrity
 
 ## Deploy it
 
@@ -61,7 +62,7 @@ database's Row Level Security policies, not by hiding the key.
 
 The band-page template now includes the complete Fleeting Colours workflow for every band: enriched song statuses (demo, finished, interlude), audio uploads and timestamp markers, automatic catalog/setlist duration totals, release metadata, dynamic structure columns, reorderable tabs, curated reorderable setlists, events/practices with gear, documents, inventory plans, contacts, finances, links, and to-dos. All reads, writes, storage records, and realtime updates remain scoped to the active `band_id`.
 
-To update an existing database, run the final migration statements in `schema.sql` for `status` and `audio_duration_seconds`. The supplied Fleeting Colours files point at its live Supabase project but do not contain a row-data export; migrate those live rows separately into the target Fleeting Colours band while assigning its Band Central `band_id`.
+To update an existing database, run the full `schema.sql`, then import the legacy Fleeting Colours rows while assigning the target Band Central `band_id`. Finally, set that UUID in `migration_audit.sql` and run it. A migration is only complete when the missing-table, missing-column, missing-policy, missing-owner, and integrity queries return no rows (or zero failures), and the row-count report matches the legacy database.
 
 ## Making changes later
 

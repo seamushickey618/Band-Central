@@ -1,53 +1,8 @@
 // ---------- Supabase connection ----------
-// The database host/user/password are NOT valid browser API credentials.
-// Use the project's publishable key (or legacy anon key) from Supabase:
-// Project Settings -> API Keys. The key is stored only in this browser.
+// Supabase publishable keys are intended for browser applications.
 const SUPABASE_PROJECT_REF = 'mvfrulwessdepnpcnglp';
 const SUPABASE_URL = `https://${SUPABASE_PROJECT_REF}.supabase.co`;
-const SUPABASE_KEY_STORAGE = `band-central:${SUPABASE_PROJECT_REF}:publishable-key`;
-
-function legacyJwtProjectRef(key) {
-  try {
-    if (!key || key.split('.').length !== 3) return null;
-    const payload = key.split('.')[1].replace(/-/g, '+').replace(/_/g, '/');
-    return JSON.parse(atob(payload.padEnd(Math.ceil(payload.length / 4) * 4, '='))).ref || null;
-  } catch (_) {
-    return null;
-  }
-}
-
-function getSupabaseKey() {
-  let key = (localStorage.getItem(SUPABASE_KEY_STORAGE) || '').trim();
-  const embeddedWrongKey = localStorage.getItem('band-central:supabase-key');
-  if (embeddedWrongKey) localStorage.removeItem('band-central:supabase-key');
-
-  const legacyRef = legacyJwtProjectRef(key);
-  if (legacyRef && legacyRef !== SUPABASE_PROJECT_REF) {
-    localStorage.removeItem(SUPABASE_KEY_STORAGE);
-    key = '';
-  }
-
-  if (!key) {
-    key = (window.prompt(
-      'Band Central needs the Supabase publishable key for project mvfrulwessdepnpcnglp.\n\n' +
-      'Copy it from Supabase Dashboard -> Project Settings -> API Keys, then paste it here:'
-    ) || '').trim();
-
-    const enteredLegacyRef = legacyJwtProjectRef(key);
-    if (enteredLegacyRef && enteredLegacyRef !== SUPABASE_PROJECT_REF) {
-      window.alert(`That key belongs to ${enteredLegacyRef}, not ${SUPABASE_PROJECT_REF}. Reload and paste the correct key.`);
-      key = '';
-    }
-    if (key) localStorage.setItem(SUPABASE_KEY_STORAGE, key);
-  }
-
-  if (!key) {
-    throw new Error('Missing Supabase publishable key for project mvfrulwessdepnpcnglp. Reload the page and paste the correct key.');
-  }
-  return key;
-}
-
-const SUPABASE_KEY = getSupabaseKey();
+const SUPABASE_KEY = 'sb_publishable_nvoIxp8CeSgY9ircZdPg5w_A4u1sVn6';
 const sb = supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
 
 let state = { todos: [], shows: [], transactions: [], links: [], setlist: [], setlists: [], setlistItems: [], structures: [], structureColumns: [], structureRows: [], tabs: [], practices: [], events: [], documents: [], inventory: [], contacts: [], inventorySheets: [], inventorySheetItems: [] };

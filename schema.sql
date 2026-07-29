@@ -378,10 +378,64 @@ $$;
 --   song_structure_rows, song_tabs -> 'songs'
 --   documents, inventory, inventory_sheets, inventory_sheet_items -> 'documentation'
 --   contacts -> 'contacts'
--- Each of the 16 content tables has one policy:
---   create policy "band member access" on <table> for all
---     using (can_access_band_section(band_id, <section or null>))
---     with check (can_access_band_section(band_id, <section or null>));
+-- Replace the original owner-only policies with membership-aware policies.
+-- DROP is required because PostgreSQL policies are permissive by default; leaving
+-- both policy sets in place would make the restrictions misleading.
+do $$
+declare
+  r record;
+begin
+  for r in
+    select * from (values
+      ('todos', null::text),
+      ('links', null::text),
+      ('shows', 'shows'),
+      ('practices', 'shows'),
+      ('events', 'shows'),
+      ('transactions', 'finances'),
+      ('setlist_songs', 'songs'),
+      ('song_structures', 'songs'),
+      ('song_structure_columns', 'songs'),
+      ('song_structure_rows', 'songs'),
+      ('song_tabs', 'songs'),
+      ('documents', 'documentation'),
+      ('inventory', 'documentation'),
+      ('inventory_sheets', 'documentation'),
+      ('inventory_sheet_items', 'documentation'),
+      ('contacts', 'contacts')
+    ) as x(table_name, section_name)
+  loop
+    execute format('drop policy if exists "band owner access" on %I', r.table_name);
+    execute format('drop policy if exists "band member access" on %I', r.table_name);
+    execute format(
+      'create policy "band member access" on %I for all using (can_access_band_section(band_id, %L)) with check (can_access_band_section(band_id, %L))',
+      r.table_name, r.section_name, r.section_name
+    );
+  end loop;
+end $$;
+
+-- Ensure every existing project owner is represented in band_members.
+insert into band_members (band_id, user_id, role)
+select b.id, p.owner_id, 'owner'
+from bands b
+join projects p on p.id = b.project_id
+on conflict (band_id, user_id) do update set role = 'owner';
+
+-- Automatically create the owner membership for future bands.
+create or replace function add_band_owner_membership()
+returns trigger language plpgsql security definer set search_path = public as $$
+begin
+  insert into band_members (band_id, user_id, role)
+  select new.id, p.owner_id, 'owner' from projects p where p.id = new.project_id
+  on conflict (band_id, user_id) do update set role = 'owner';
+  return new;
+end;
+$$;
+
+drop trigger if exists bands_add_owner_membership on bands;
+create trigger bands_add_owner_membership
+after insert on bands
+for each row execute function add_band_owner_membership();
 
 -- Release metadata (added later)
 alter table setlist_songs add column if not exists isrc text;
